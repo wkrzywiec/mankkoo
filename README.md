@@ -161,7 +161,7 @@ If you prefer not to use the predefined commands in the `Taskfile.yaml`, you can
 
 To access the website, open: http://localhost:3000/
 
-To access the pgAdmin website, open: http://localhost:5050/
+`task run` and `task run:shared` don't start pgAdmin. To start it together with the local database, run `task infra`, then open: http://localhost:5050/
 (Username: admin@admin.com, Password: admin)
 
 To list all available tasks defined in the `Taskfile.yaml`, run the following command:
