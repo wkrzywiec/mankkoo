@@ -23,7 +23,7 @@ services:
       - ENV=prod
       - DB_HOST=mankkoo-postgres
       - DB_PORT=5432
-      - DB_NAME=postgres
+      - DB_NAME=mankkoo
       - DB_USERNAME=postgres
       - DB_PASSWORD=postgres
     ports:
@@ -41,10 +41,11 @@ services:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
     ports:
-      - 5432:5432
+      # 5433 on the host, so that it does not clash with a Postgres already on 5432
+      - 5433:5432
     command: [ "postgres", "-c", "log_statement=all" ]
     volumes:
-      - postgres:/var/lib/postgres/data
+      - postgres:/var/lib/postgresql/data
       - ./services/infra/postgres/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
       # Note: pg_hba.conf must be copied manually after first startup:
       # docker cp services/infra/postgres/pg_hba.conf mankkoo-postgres:/var/lib/postgresql/data/pg_hba.conf
