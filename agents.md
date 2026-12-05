@@ -4,7 +4,7 @@ Mankkoo is a personal finance app (event sourcing, PLN currency, two services: F
 
 ## Memory Bank
 
-Full project context lives in `.memory/` — always loaded by opencode:
+Full project context lives in `.memory/`. Read it before making changes:
 
 - `.memory/project.md` — requirements and scope
 - `.memory/context.md` — why it exists, how it works, UX goals
