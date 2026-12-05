@@ -51,17 +51,21 @@ tasks:
       - docker compose down
 
   run:
-    desc: Run entire project in Docker
-    dir: services/mankkoo/mankkoo
+    desc: Run entire project in Docker with its own database
     cmds:
-      # - task: infra
       - docker compose up -d ui core
+
+  run:shared:
+    desc: Run UI and backend in Docker against the shared local-postgres (it must be running)
+    cmds:
+      - docker compose -f docker-compose.yaml -f docker-compose.shared.yaml up -d ui core
 
   mankkoo:dev:
     desc: Run mankkoo core backend in a dev mode
     dir: services/mankkoo
     env:
       FLASK_APP: mankkoo/app.py
+      DB_PORT: "5433"
     cmds:
       - task: infra
       - echo "Starting mankkoo core..."

@@ -26,7 +26,7 @@ PostgreSQL 16 (services/infra)
 |---|---|---|---|
 | **UI** | `mankkoo-ui` | 3000 | `ghcr.io/wkrzywiec/mankkoo-ui:latest` |
 | **Backend** | `mankkoo-core` | 5000 | `ghcr.io/wkrzywiec/mankkoo-core:latest` |
-| **PostgreSQL** | `mankkoo-postgres` | 5432 | `postgres:16` |
+| **PostgreSQL** | `mankkoo-postgres` | 5433 (5432 in the container) | `postgres:16` |
 | **pgAdmin** | `pgadmin` | 5050 | `dpage/pgadmin4:9.4` |
 
 ## Key Architectural Decision: Event Sourcing

@@ -28,7 +28,8 @@ task ui:dev              # Start frontend (Next.js) in dev mode
 task mankkoo:test        # Run backend tests (pytest + testcontainers)
 task ui:build            # Build frontend for production
 task mankkoo:lint        # Format + lint backend: autoflake → isort → autopep8 → black
-task run                 # Run entire stack in Docker
+task run                 # Run UI + backend in Docker with the local mankkoo-postgres (host port 5433)
+task run:shared          # Run UI + backend in Docker against a running local-postgres
 task backup              # Create PostgreSQL backup (requires running mankkoo-postgres container)
 task restore             # Restore PostgreSQL from dump (edit vars.file in Taskfile first)
 task mankkoo:update      # Upgrade all backend dependencies and regenerate uv.lock
@@ -41,7 +42,7 @@ task mankkoo:req         # Export requirements.txt from uv (for Docker/reference
 # Backend
 cd services/mankkoo
 uv sync
-uv run flask run --reload      # dev server on port 5000
+DB_PORT=5433 uv run flask run --reload      # dev server on port 5000
 
 # Frontend
 cd services/mankkoo-ui
@@ -77,7 +78,7 @@ Three environments created by `services/infra/postgres/init-db.sql`:
 | anything else | `DevConfig` | `dev` |
 | set by test fixtures | `TestConfig` | `test` |
 
-DB connection env vars (all default to `postgres`/`localhost`/`5432`): `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`.
+DB connection env vars (all default to `postgres`/`localhost`/`5432`): `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`. The app overwrites `DB_NAME` with the value from the table above. `mankkoo-postgres` is published on host port 5433, so set `DB_PORT=5433` when running the backend outside Docker (`task mankkoo:dev` does it).
 
 ## CI/CD
 
