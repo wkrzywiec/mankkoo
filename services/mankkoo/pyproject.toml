@@ -36,6 +36,8 @@ dev = [
     "isort>=6.0.1",
     "autopep8>=2.3.2",
     "black>=25.1.0",
+    "pandas-stubs~=1.5.3",
+    "types-psycopg2>=2.9.21.20261206",
 ]
 
 [build-system]

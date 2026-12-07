@@ -21,7 +21,7 @@ def remove_non_tabular_data(df: pd.DataFrame) -> pd.DataFrame:
     df = df[1:]
 
     # drop columns with header with nan name
-    df = df.loc[:, df.columns.notnull()]
+    df = df.iloc[:, pd.notnull(df.columns)]
     return df.reset_index(drop=True)
 
 
@@ -47,7 +47,7 @@ def select_only_required_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def remove_duplicated_columns(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.loc[:, ~df.columns.duplicated()]
+    df = df.iloc[:, ~df.columns.duplicated()]
     return df
 
 
