@@ -21,6 +21,7 @@ import { PieChartData } from "@/components/charts/Piechart";
 import { TableData } from "@/components/charts/Table";
 import { useEffect, useState } from "react";
 import Loader from "@/components/elements/Loader";
+import EmptyState from "@/components/elements/EmptyState";
 
 
 const LineChart = dynamic(() => import('@/components/charts/Line'), {
@@ -57,6 +58,7 @@ export default function Home() {
   } = useGetHttp<MonthlyIncome>('/main/monthly-profits');
 
   const {
+    isFetching: isFetchingDepositedVsValueHistory,
     fetchedData: depositedVsValueHistory,
   } = useGetHttp<DepositedVsValueHistory>('/investments/deposited-vs-value/history');
   
@@ -124,18 +126,12 @@ export default function Home() {
 
       <div className="gridItem span2Columns">
         <TileHeader headline="Total Net Worth" subHeadline="Includes estimated real estate value, total retirement funds, and all financial assets (accounts and investments)." />
-        <div className={styles.horizontalAlignment}>
-          <PieChart />
-          <Table />
-        </div>
+        <EmptyState />
       </div>
 
       <div className="gridItem span2Columns span2Rows">
         <TileHeader headline="Financial Fortress" subHeadline={<>Based on a book <Link href="https://finansowaforteca.pl/">Finansowa Forteca by Marcin Iwuć</Link>.</>} />
-        <div className={styles.verticalAlignment}>
-          <PieChart size={2}/>
-          <Table />
-        </div>
+        <EmptyState />
       </div>
 
       <div className="gridItem span2Columns">
@@ -161,13 +157,13 @@ export default function Home() {
 
       <div className="gridItem span4Columns">
         <TileHeader headline="Total Net Worth" subHeadline="Includes estimated real estate value, total retirement funds, and all financial assets (accounts and investments)."/>
-        <LineChart />
+        <EmptyState />
       </div>
 
       <div className="gridItem span2Columns">
         <div className={styles.verticalAlignment}>
           <SubHeadline text="Total Net Worth Distribution per each month" />
-          <BarChart />
+          <EmptyState />
         </div>
       </div>
       <div className="gridItem span2Columns">
@@ -188,23 +184,25 @@ export default function Home() {
       </div>
       <div className="gridItem span2Columns">
         <TileHeader headline="Real-estate Value" subHeadline="🏠 Historical value of all real-estates (including the ones for investments and not)."/>
-        <LineChart />
+        <EmptyState />
       </div>
 
       <div className="gridItem span2Columns">
         <TileHeader headline="Investments" subHeadline="💸 Total invested vs current market value of all investments."/>
-        {depositedVsValueHistory && depositedVsValueHistory.dates.length > 0 && depositedVsValueHistory.types["total"]
-          ? <DepositedVsValueLineChart
-              dates={depositedVsValueHistory.dates}
-              series={{ total: depositedVsValueHistory.types["total"] }}
-              hideToggle
-              height="600px"
-            />
-          : <LineChart />}
+        {isFetchingDepositedVsValueHistory
+          ? <Loader height={600}/>
+          : depositedVsValueHistory && depositedVsValueHistory.dates.length > 0 && depositedVsValueHistory.types["total"]
+            ? <DepositedVsValueLineChart
+                dates={depositedVsValueHistory.dates}
+                series={{ total: depositedVsValueHistory.types["total"] }}
+                hideToggle
+                height="600px"
+              />
+            : <EmptyState />}
       </div>
       <div className="gridItem span2Columns">
         <TileHeader headline="Retirement" subHeadline="👴Cumultive resources collected for a retirement."/>
-        <LineChart />
+        <EmptyState />
       </div>
     </main>
   );

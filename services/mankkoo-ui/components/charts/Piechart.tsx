@@ -23,8 +23,8 @@ interface CustomTooltipItem  {
   
 
 export default function PieChart({ 
-        input={data: [30, 50, 20], labels: ['Red','Black','Blue']}, 
-        size=1 } : { input?: PieChartData, size?: number}) {
+        input, 
+        size=1 } : { input: PieChartData, size?: number}) {
 
     const sizeInPx = (size * 200).toString() + "px"
     const pieData = {

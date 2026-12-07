@@ -2,6 +2,7 @@ import styles from "./Table.module.css";
 
 import { getColor } from "@/app/colors";
 import { currencyFormat } from "@/utils/Formatter";
+import EmptyState from "@/components/elements/EmptyState";
 
 const COLOR_CIRCLE_CELL_PATTERN = "circle_#"
 
@@ -37,22 +38,10 @@ export default function Table({
     style?: React.CSSProperties;
     }) {
 
-    let preparedData: string [][];
+    const headerRowsCount = hasHeader ? 1 : 0
+    if (data.length <= headerRowsCount) return <EmptyState />
 
-    if (data.length === 0) {
-        const data = [
-            ["Checking accounts", "50 000 PLN", "85%"],
-            ["Savings accounts", "5 000 PLN", "5%"],
-            ["Treasury bonds", "10 000 PLN", "10%"],
-            ["Shares & ETFs", "10 000 PLN", "10%"],
-            ["Total", "54 000.45 PLN", ""],
-        ]
-        preparedData = [...data]
-        boldLastRow = true
-        colorsColumnIdx = 2;
-    } else {
-        preparedData = [...data]
-    }
+    const preparedData: string [][] = [...data]
 
     addRowNumberColumn(preparedData, hasRowNumber, hasHeader, boldLastRow)
     addColorCircleColumn(preparedData, colorsColumnIdx, hasHeader, boldLastRow)
@@ -101,9 +90,7 @@ function addColorCircleColumn(data: string[][], colorsColumnIdx: number, skipFir
 }
 
 function addRowNumberColumn(data: string[][], hasRowNumber: boolean, skipFirstRow: boolean, skipLastRow: boolean): void {
-    if (data.length === 0) return
     if (hasRowNumber === false) return
-    if (skipFirstRow && data.length === 1) return
 
     const rowNumberColumnIsNotPresent = skipFirstRow ? data[1][0] != '01' : data[0][0] != '01'
     

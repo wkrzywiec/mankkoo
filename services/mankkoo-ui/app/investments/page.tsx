@@ -16,8 +16,8 @@ import DiversificationSection from "./DiversificationSection";
 import { InvestmentTypesDistributionPerWalletItem } from "@/api/InvestmentsPageResponses";
 import InvestmentEventModal from "@/components/elements/InvestmentEventModal";
 import Button from "@/components/elements/Button";
+import EmptyState from "@/components/elements/EmptyState";
 
-const LineChart = dynamic(() => import("@/components/charts/Line"), { ssr: false });
 const Table = dynamic(() => import("@/components/charts/Table"), { ssr: false });
 const DepositedVsValueLineChart = dynamic(() => import("@/components/charts/DepositedVsValueLineChart"), { ssr: false });
 const DepositedVsValueBarChart = dynamic(() => import("@/components/charts/DepositedVsValueBarChart"), { ssr: false });
@@ -42,8 +42,11 @@ export default function Investments() {
     investmentTypeDistributionPerWallet,
     investmentTransactions,
     isFetchingInvestmentTransactions,
+    isFetchingDepositedVsValue,
     depositedVsValue,
+    isFetchingDepositedVsValuePerWallet,
     depositedVsValuePerWallet,
+    isFetchingDepositedVsValueHistory,
     depositedVsValueHistory,
     depositedVsValueHistoryPerWallet,
     depositedVsValueHistoryByTypePerWallet,
@@ -312,7 +315,7 @@ export default function Investments() {
           <TileHeader headline="History" subHeadline="Deposited vs market value over time for this wallet." />
           {walletHistoryDates.length > 0
             ? <DepositedVsValueLineChart dates={walletHistoryDates} series={walletTypeSeries} />
-            : <LineChart />}
+            : <EmptyState />}
         </div>
         <div className="gridItem span4Columns">
           <TileHeader
@@ -400,23 +403,25 @@ export default function Investments() {
 
       <div className="gridItem span4Columns">
         <TileHeader headline="Investments History" subHeadline="Deposited vs market value over time, by investment type." />
-        {depositedVsValueHistory && depositedVsValueHistory.dates.length > 0
-          ? <DepositedVsValueLineChart dates={depositedVsValueHistory.dates} series={depositedVsValueHistorySeries} />
-          : <LineChart />}
+        {isFetchingDepositedVsValueHistory
+          ? <Loader />
+          : depositedVsValueHistory && depositedVsValueHistory.dates.length > 0
+            ? <DepositedVsValueLineChart dates={depositedVsValueHistory.dates} series={depositedVsValueHistorySeries} />
+            : <EmptyState />}
       </div>
 
       <div className="gridItem span2Columns">
         <TileHeader headline="Results by Type" subHeadline="Deposited vs current market value for each investment type." />
-        {depositedVsValueTableData.data.length > 0
-          ? <Table data={depositedVsValueTableData.data} hasHeader boldLastRow currencyColumnIdx={-1} colorsColumnIdx={-1} />
-          : null}
+        {isFetchingDepositedVsValue
+          ? <Loader />
+          : <Table data={depositedVsValueTableData.data} hasHeader boldLastRow currencyColumnIdx={-1} colorsColumnIdx={-1} />}
       </div>
 
       <div className="gridItem span2Columns">
         <TileHeader headline="Results by Wallet" subHeadline="Deposited vs current market value across all wallets." />
-        {depositedVsValuePerWalletTableData.data.length > 0
-          ? <Table data={depositedVsValuePerWalletTableData.data} hasHeader boldLastRow currencyColumnIdx={-1} colorsColumnIdx={-1} />
-          : null}
+        {isFetchingDepositedVsValuePerWallet
+          ? <Loader />
+          : <Table data={depositedVsValuePerWalletTableData.data} hasHeader boldLastRow currencyColumnIdx={-1} colorsColumnIdx={-1} />}
       </div>
 
       <div className="gridItem span4Columns">

@@ -76,9 +76,7 @@ export default function Accounts() {
 
   //Transactions table & pie chart
   function prepareTransactionsTable(transactions?: AccountTransactionResponse[]) {
-    if (transactions === undefined) return;
-  
-    const tableData = transactions.map(t => [t.date, t.title, currencyFormat(t.operation), currencyFormat(t.balance)]);
+    const tableData = (transactions ?? []).map(t => [t.date, t.title, currencyFormat(t.operation), currencyFormat(t.balance)]);
     tableData.splice(0, 0, ["Date", "Title", "Operation", "Balance"]);
     return <Table data={tableData} hasHeader={true} style={{ width: "90%" }} boldLastRow={false} currencyColumnIdx={-1} colorsColumnIdx={-1}/>;
   }
@@ -146,7 +144,7 @@ export default function Accounts() {
 
       <div className="gridItem span2Columns">
         <TileHeader headline="Transactions" subHeadline="List of all transactions for specific account." headlineElement={uploadBtn} />
-        {isFetchingTransactions ? 
+        {isFetchingAccounts || isFetchingTransactions ? 
           <Loader /> : 
           <>
             {transactionsTable}

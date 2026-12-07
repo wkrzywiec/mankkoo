@@ -15,6 +15,7 @@ import Modal from "@/components/elements/Modal";
 import Table from "@/components/charts/Table";
 import TabList from "@/components/elements/TabList";
 import TileHeader from "@/components/elements/TileHeader";
+import Loader from "@/components/elements/Loader";
 import { patchJson, postJson, useGetHttp } from "@/hooks/useHttp";
 import Input from "@/components/elements/Input";
 import { addEventRequiredProps, createStreamPossibleSubtypes, createStreamRequiredMetadata } from "./config";
@@ -59,14 +60,17 @@ export default function Streams() {
   const [streamId, setStreamId] = useState<string>();
 
   const {
+      isFetching: isFetchingStreams,
       fetchedData: streams
     } = useGetHttp<StreamResponse[]>(`/streams?active=${streamActive}${streamType ? `&type=${streamType}` : ''}`);
 
   const {
+    isFetching: isFetchingStreamDetails,
     fetchedData: streamDetails
   } = useGetHttp<StreamDetailsResponse>(`/streams/${streamId}`, !!streamId);
 
   const {
+    isFetching: isFetchingEvents,
     fetchedData: events
   } = useGetHttp<EventResponse[]>(`/streams/${streamId}/events`, !!streamId);
 
@@ -148,7 +152,8 @@ export default function Streams() {
     return <div className="mainContainer">
       <div className="gridItem span2Columns">
         <TileHeader headline={`List of ${streamType ? streamType : "other"} streams`} subHeadline="Select a stream get more information about it." />
-        <Table data={streamTableData} rowIds={streamRowIds} hasHeader={true} style={{ width: "90%" }} boldLastRow={false} currencyColumnIdx={-1} colorsColumnIdx={-1} onRowClick={(id) => setStreamId(id)}/>
+        {isFetchingStreams ? <Loader /> :
+          <Table data={streamTableData} rowIds={streamRowIds} hasHeader={true} style={{ width: "90%" }} boldLastRow={false} currencyColumnIdx={-1} colorsColumnIdx={-1} onRowClick={(id) => setStreamId(id)}/>}
       </div>
       <div className="gridItem span2Columns ">
         <TileHeader 
@@ -156,7 +161,8 @@ export default function Streams() {
           subHeadline="Short summary about selected stream." 
           headlineElement={<Button onClick={openEditStreamModal}>Edit</Button>}
         />
-        <Table data={streamDetailsTableData} hasHeader={true} hasRowNumber={false} boldRowIndices={labelsSeparatorRowIndex >= 0 ? [labelsSeparatorRowIndex] : []} style={{ width: "90%" }} boldLastRow={false} currencyColumnIdx={-1} colorsColumnIdx={-1}/>
+        {isFetchingStreamDetails ? <Loader /> :
+          <Table data={streamDetailsTableData} hasHeader={true} hasRowNumber={false} boldRowIndices={labelsSeparatorRowIndex >= 0 ? [labelsSeparatorRowIndex] : []} style={{ width: "90%" }} boldLastRow={false} currencyColumnIdx={-1} colorsColumnIdx={-1}/>}
       </div>
       <div className="gridItem span4Columns">
         <TileHeader 
@@ -164,7 +170,8 @@ export default function Streams() {
           subHeadline="A list of all events for a given stream." 
           headlineElement={<Button onClick={openAddEventModal}>Add event</Button>}
         />
-        <Table data={eventTableData} hasHeader={true} style={{ width: "100%" }} boldLastRow={false} currencyColumnIdx={-1} colorsColumnIdx={-1}/>
+        {isFetchingEvents ? <Loader /> :
+          <Table data={eventTableData} hasHeader={true} style={{ width: "100%" }} boldLastRow={false} currencyColumnIdx={-1} colorsColumnIdx={-1}/>}
       </div>
   </div>
   }
