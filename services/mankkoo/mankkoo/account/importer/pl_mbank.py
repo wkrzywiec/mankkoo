@@ -57,7 +57,7 @@ class Mbank(models.Importer):
     def format_file(self, df: pd.DataFrame, account_id: str):
 
         df = df[["#Data operacji", "#Kategoria"]]
-        df = df.loc[:, ~df.columns.duplicated()]
+        df = df.iloc[:, ~df.columns.duplicated()]
 
         df = df.rename(columns={"#Data operacji": "Title", "#Kategoria": "Operation"})
         df["Operation"] = df["Operation"].str.replace(r"PLN", "")
