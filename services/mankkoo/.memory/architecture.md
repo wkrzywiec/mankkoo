@@ -76,6 +76,8 @@ es.store([event])
 
 Update flow: `INSERT event` → DB trigger → `NOTIFY 'events_added'` → background thread → `views.update_views()`
 
+The thread (`app.ViewsListener`) reconnects after a lost database connection and then updates the views once. It ends only on `stop()`, which `tests/conftest.py` calls for every listener a test started.
+
 **Views update asynchronously.** In tests, poll with a timeout — do not assume instant updates:
 
 ```python

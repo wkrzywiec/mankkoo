@@ -1,6 +1,8 @@
 import os
 import select
 import threading
+from contextlib import closing
+from datetime import date
 
 import psycopg2
 from apiflask import APIFlask
@@ -15,6 +17,10 @@ from mankkoo.controller.admin_controller import admin_endpoints
 from mankkoo.controller.investment_controller import investment_endpoints
 from mankkoo.controller.main_controller import main_endpoints
 from mankkoo.controller.stream_controller import stream_endpoints
+
+# how long a stop request can go unnoticed while there are no notifications
+STOP_CHECK_SECONDS = 0.5
+RECONNECT_DELAY_SECONDS = 5
 
 
 def create_app(app_config=None):
@@ -66,35 +72,75 @@ def create_app(app_config=None):
     return app
 
 
-def start_listener_thread():
-    thread = threading.Thread(target=listen_to_db_notifications, daemon=True)
-    thread.start()
+class ViewsListener(threading.Thread):
+    """Updates the views on database notifications until it is stopped."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self._stopping = threading.Event()
+
+    def run(self):
+        listen_to_db_notifications(self._stopping)
+
+    def stop(self, timeout=10):
+        self._stopping.set()
+        self.join(timeout)
 
 
-def listen_to_db_notifications():
+def start_listener_thread() -> ViewsListener:
+    listener = ViewsListener()
+    listener.start()
+    return listener
+
+
+def listen_to_db_notifications(stopping: threading.Event):
     log.info("Starting listening to database notifications...")
 
-    conn = db.get_connection()
-    conn.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_AUTOCOMMIT)
+    missed_notifications = False
+    while not stopping.is_set():
+        try:
+            __listen(stopping, missed_notifications)
+        except Exception as error:
+            missed_notifications = True
+            # raising here would end the listener thread and with it every later update
+            log.error(
+                f"The listener lost its database connection or could not connect, retrying in {RECONNECT_DELAY_SECONDS}s: {error}",
+                exc_info=True,
+            )
+            stopping.wait(RECONNECT_DELAY_SECONDS)
 
-    cursor = conn.cursor()
-    cursor.execute("LISTEN events_added;")
 
-    while True:
-        if select.select([conn], [], [], 5) == ([], [], []):
-            continue
-        conn.poll()
-        while conn.notifies:
-            notify = conn.notifies.pop(0)
-            handle_notification(notify)
+def __listen(stopping: threading.Event, missed_notifications: bool):
+    with closing(db.get_connection()) as conn:
+        conn.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_AUTOCOMMIT)
+
+        cursor = conn.cursor()
+        cursor.execute("LISTEN events_added;")
+
+        if missed_notifications:
+            log.info("Listening again, updating views missed while disconnected...")
+            # notifications sent while disconnected are lost, so update from all events
+            __update_views(date.min)
+
+        while not stopping.is_set():
+            if select.select([conn], [], [], STOP_CHECK_SECONDS) == ([], [], []):
+                continue
+            conn.poll()
+            while conn.notifies:
+                notify = conn.notifies.pop(0)
+                handle_notification(notify)
 
 
 def handle_notification(notify):
     log.info(
         f"Received notification. Channel: '{notify.channel}'. Payload: '{notify.payload}'"
     )
+    __update_views(notify.payload)
+
+
+def __update_views(oldest_occured_event_date):
     try:
-        views.update_views(notify.payload)
+        views.update_views(oldest_occured_event_date)
     except Exception as error:
         # raising here would end the listener thread and with it every later update
         log.error(f"Failed to update views: {error}", exc_info=True)

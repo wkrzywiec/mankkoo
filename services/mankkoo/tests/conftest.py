@@ -1,5 +1,4 @@
 import os
-import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -72,30 +71,28 @@ def view_listeners(monkeypatch):
 
     Listeners never stop on their own: they would pile up and write views into later tests.
     """
-    threads = []
+    listeners = []
     start_listener_thread = mankkoo_app.start_listener_thread
 
     def start_and_wait_until_listening():
         listening = __count_listeners()
-        before = set(threading.enumerate())
-        start_listener_thread()
-        threads.extend(set(threading.enumerate()) - before)
+        listener = start_listener_thread()
+        listeners.append(listener)
 
         deadline = time.time() + 10
         while __count_listeners() == listening:
             assert time.time() < deadline, "The listener did not start"
             time.sleep(0.05)
+        return listener
 
     monkeypatch.setattr(
         mankkoo_app, "start_listener_thread", start_and_wait_until_listening
     )
     yield
 
-    if threads:
-        # losing its connection is what ends a listener
-        db.execute(f"SELECT pg_terminate_backend(pid) {LISTENERS};")
-        for thread in threads:
-            thread.join(timeout=10)
+    for listener in listeners:
+        listener.stop()
+        assert not listener.is_alive(), "The listener did not stop"
 
 
 def __count_listeners() -> int:
