@@ -131,7 +131,7 @@ def __total_with_investments(
     investments: list[InvestmentStream],
     active_stocks_only: bool,
 ) -> Decimal | None:
-    """Sum of the balances and the Current value of every investment and stock."""
+    """Sum of the balances and the Current values of the investments and stocks in Wealth."""
     streams = __with_events(investments, "investment") + __with_events(
         investments, "stocks", active_only=active_stocks_only
     )

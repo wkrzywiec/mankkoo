@@ -176,6 +176,22 @@ def test_investments_of_the_same_subtype_and_value_are_each_counted():
     assert view(views.investment_indicators_key)["totalInvestments"] == 1100
 
 
+def test_equal_account_and_retirement_balances_are_each_counted():
+    streams = [
+        _stream("account", "savings", "Savings"),
+        _stream("retirement", "savings", "Retirement"),
+    ]
+    es.create(streams)
+    for stream in streams:
+        es.store(
+            _events(stream, (datetime(2024, 1, 10), "MoneyDeposited", {"balance": 100}))
+        )
+
+    view = _updated_views()
+
+    assert view(views.main_indicators_key)["savings"] == 200
+
+
 def test_investment_list_names_an_unknown_event_type(test_client):
     stream = _stream("stocks", "ETF", "ETF")
     es.create([stream])
