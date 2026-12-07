@@ -1,8 +1,8 @@
-from apiflask import APIBlueprint, Schema
+from apiflask import APIBlueprint, Schema, abort
 from apiflask.fields import Boolean, Dict, Float, Integer, List, Nested, String
 
 import mankkoo.views as views
-from mankkoo.investment import investment_db
+from mankkoo.investment import calculation, investment_db
 from mankkoo.investment.investment import create_investment_event_entry
 
 investment_endpoints = APIBlueprint("investment_endpoints", __name__, tag="Investments")
@@ -94,8 +94,10 @@ class InvestmentTransaction(Schema):
     description="List all transactions for a given investment UUID, ordered by version desc.",
 )
 def get_investment_transactions(investment_id):
-    transactions = investment_db.load_investment_transactions(investment_id)
-    return transactions
+    try:
+        return investment_db.load_investment_transactions(investment_id)
+    except calculation.UnknownEventType as error:
+        abort(422, message=str(error))
 
 
 # ============================================================================
@@ -231,5 +233,7 @@ def get_deposited_vs_value_history_per_wallet():
     description="Monthly time-series broken down by investment type within each wallet",
 )
 def get_deposited_vs_value_history_by_type_per_wallet():
-    result = views.load_view(views.investment_deposited_vs_value_history_by_type_per_wallet_key)
+    result = views.load_view(
+        views.investment_deposited_vs_value_history_by_type_per_wallet_key
+    )
     return result if result is not None else {"dates": [], "wallets": {}}

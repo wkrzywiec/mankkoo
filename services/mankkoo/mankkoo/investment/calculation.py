@@ -3,19 +3,61 @@
 Two operations: `history` gives an investment's figures after each of its events,
 `record` turns a new action into the event to store, or the reason for refusing it.
 
+The terms are those of GLOSSARY.md. Whether money and units go in or out comes from the
+event type: signs stored in events are ignored, and so are the running figures saved
+with them, except the total of a price update (docs/adr/0001).
+
 Each figure reads stored fields only when asked for, so an unreadable field
 affects only the figures that depend on it.
-Some rules here are known to be wrong and are kept on purpose until #112.
-Money is added as Decimal, units as float, matching how each was always calculated.
 """
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from enum import Enum, auto
 from itertools import islice
-from typing import Any, Protocol, Sequence
+from typing import Any, Iterable, Protocol, Sequence
 
-# event types whose money counts towards Deposited, whatever the sign stored with it
-_MONEY_MOVING_SUFFIXES = ("Bought", "Sold", "Matured")
+
+class _Kind(Enum):
+    PURCHASE = auto()
+    SALE = auto()
+    PRICE_UPDATE = auto()
+
+
+# every investment event type the app has offered or stored; any other is an error
+_KINDS = {
+    **dict.fromkeys(
+        (
+            "ETFBought",
+            "StockBought",
+            "TreasuryBondsBought",
+            "GoldBought",
+            "InvestmentFundBought",
+            # a starting amount is money put in; "Deposite" is another spelling of it
+            "TermDepositOpened",
+            "TermDepositeOpened",
+        ),
+        _Kind.PURCHASE,
+    ),
+    **dict.fromkeys(
+        (
+            "ETFSold",
+            "StockSold",
+            "TreasuryBondsMatured",
+            "GoldSold",
+            "InvestmentFundSold",
+            "TermDepositFinished",
+            "TermDepositeFinished",
+        ),
+        _Kind.SALE,
+    ),
+    **dict.fromkeys(
+        ("ETFPriced", "TreasuryBondsPriced", "GoldPriced"), _Kind.PRICE_UPDATE
+    ),
+}
+
+_INVESTMENT_STREAM_TYPES = ("investment", "stocks")
+_PRICE_KEYS = ("pricePerUnit", "unitPrice", "averagePrice")
 
 # subtypes the investment form can record
 _EVENT_TYPES = {
@@ -49,29 +91,36 @@ class Position:
         return self.events[self.index]
 
     @property
-    def units(self) -> float:
-        units = 0.0
-        for event in islice(self.events, self.index + 1):
+    def units(self) -> Decimal:
+        """Units (weight for gold) held."""
+        units = Decimal(0)
+        for event in self.__events_so_far():
             units = _units_after(units, event)
         return units
 
     @property
     def deposited(self) -> Decimal:
         deposited = Decimal(0)
-        for event in islice(self.events, self.index + 1):
-            if event.event_type.endswith(_MONEY_MOVING_SUFFIXES):
-                deposited += _number(event.data.get("totalValue")) or 0
+        for event in self.__events_so_far():
+            kind = _kind(event)
+            if kind is _Kind.PURCHASE:
+                deposited += _money(event)
+            elif kind is _Kind.SALE:
+                deposited -= _money(event)
         return deposited
 
     @property
-    def current_value(self) -> Decimal | None:
-        """The value saved with the event, if it has one."""
-        return _number(self.event.data.get("balance"))
+    def current_value(self) -> Decimal:
+        return _holding(self.__events_so_far())[1]
 
     @property
-    def profit(self) -> Decimal | None:
-        value = self.current_value
-        return None if value is None else value - self.deposited
+    def profit(self) -> Decimal:
+        return self.current_value - self.deposited
+
+    @property
+    def saved_value(self) -> Decimal | None:
+        """The value saved with the event, if it has one. Shown by totals and lists until #113."""
+        return _number(self.event.data.get("balance"))
 
     @property
     def quantity(self) -> Decimal | None:
@@ -82,6 +131,14 @@ class Position:
     def unit_price(self) -> Decimal | None:
         if self.stream_type == "account":
             return self.__first_of("amount")
+        if (
+            self.stream_type in _INVESTMENT_STREAM_TYPES
+            and _kind(self.event) is _Kind.PRICE_UPDATE
+        ):
+            total, units = self.saved_value, self.units
+            if total is not None and units:
+                return abs(total) / units
+            return self.__first_of(*_PRICE_KEYS)
         if self.stream_type == "investment":
             return self.__first_of("pricePerUnit", "unitPrice")
         return self.__first_of("averagePrice")
@@ -94,17 +151,21 @@ class Position:
         )
 
     def __first_of(self, *keys: str) -> Decimal | None:
-        for key in keys:
-            value = _number(self.event.data.get(key))
-            if value is not None:
-                return value
-        return None
+        return _first_number(self.event, *keys)
+
+    def __events_so_far(self) -> Iterable[RecordedEvent]:
+        return islice(self.events, self.index + 1)
 
 
 @dataclass(frozen=True)
 class NewEvent:
     event_type: str
     data: dict
+
+
+class UnknownEventType(ValueError):
+    def __init__(self, event_type: str):
+        super().__init__(f"Unknown investment event type: '{event_type}'")
 
 
 @dataclass(frozen=True)
@@ -129,13 +190,10 @@ def record(
     if event_types is None:
         return Refusal(f"Unsupported investment subtype: {subtype}")
 
-    units_held = 0.0
-    value = 0.0
-    for event in event_history:
-        units_held = _units_after(units_held, event)
-        saved_value = _number(event.data.get("balance"))
-        if saved_value is not None:
-            value = float(saved_value)
+    try:
+        units_held, value = _holding(event_history)
+    except UnknownEventType as error:
+        return Refusal(str(error))
 
     data: dict[str, Any]
     if action in ("buy", "sell"):
@@ -145,17 +203,20 @@ def record(
             return Refusal("Units must be greater than zero")
         if total_value <= 0:
             return Refusal("Total value must be greater than zero")
-        if action == "sell" and units > units_held:
+        if action == "sell" and Decimal(str(units)) > units_held:
             return Refusal("Cannot sell more units than currently owned")
 
         direction = 1 if action == "buy" else -1
         price_key = "averagePrice" if subtype == "ETF" else "pricePerUnit"
         data = {
             "totalValue": total_value,
-            "balance": value + direction * total_value,
             "units": direction * units,
             price_key: total_value / units,
         }
+        value_after = _value_after(
+            value, units_held, NewEvent(event_types[action], data)
+        )
+        data["balance"] = float(value_after.quantize(Decimal("0.01"), ROUND_HALF_UP))
     elif action == "price_update":
         if total_value is None:
             return Refusal("Missing required fields for price update event")
@@ -164,9 +225,12 @@ def record(
         if units_held <= 0:
             return Refusal("Cannot update price without owned units")
 
-        data = {"balance": total_value, "pricePerUnit": total_value / units_held}
+        data = {
+            "balance": total_value,
+            "pricePerUnit": total_value / float(units_held),
+        }
         if subtype == "treasury_bonds":
-            data["units"] = units_held
+            data["units"] = float(units_held)
     else:
         return Refusal(f"Invalid event type: {action}")
 
@@ -175,10 +239,66 @@ def record(
     )
 
 
-def _units_after(units_before: float, event: RecordedEvent) -> float:
-    # the stored sign is trusted; gold is recorded as weight, which is not counted
-    units = _number(event.data.get("units"))
-    return units_before if units is None else units_before + float(units)
+def _kind(event: RecordedEvent) -> _Kind:
+    kind = _KINDS.get(event.event_type)
+    if kind is None:
+        raise UnknownEventType(event.event_type)
+    return kind
+
+
+def _holding(events: Iterable[RecordedEvent]) -> tuple[Decimal, Decimal]:
+    """Units held and Current value after the events."""
+    units = value = Decimal(0)
+    for event in events:
+        value = _value_after(value, units, event)
+        units = _units_after(units, event)
+    return units, value
+
+
+def _units_after(units_before: Decimal, event: RecordedEvent) -> Decimal:
+    kind = _kind(event)
+    if kind is _Kind.PRICE_UPDATE:
+        return units_before
+    quantity = _first_number(event, "units", "weight")
+    if kind is _Kind.PURCHASE:
+        return units_before + abs(quantity or Decimal(0))
+    # a sale that names no quantity sells everything
+    if quantity is None:
+        return Decimal(0)
+    return max(units_before - abs(quantity), Decimal(0))
+
+
+def _value_after(
+    value_before: Decimal, units_before: Decimal, event: RecordedEvent
+) -> Decimal:
+    kind = _kind(event)
+    if kind is _Kind.PURCHASE:
+        return value_before + _money(event)
+    if kind is _Kind.SALE:
+        # reduced in proportion to the units sold; nothing is left without units to count
+        if not units_before:
+            return Decimal(0)
+        return value_before * _units_after(units_before, event) / units_before
+
+    # a total recorded with a price update wins over its price per unit
+    total = _number(event.data.get("balance"))
+    if total is not None:
+        return abs(total)
+    price = _first_number(event, *_PRICE_KEYS)
+    return value_before if price is None else abs(price) * units_before
+
+
+def _money(event: RecordedEvent) -> Decimal:
+    """Money paid or received. Term deposits record it as `amount`."""
+    return abs(_first_number(event, "totalValue", "amount") or Decimal(0))
+
+
+def _first_number(event: RecordedEvent, *keys: str) -> Decimal | None:
+    for key in keys:
+        value = _number(event.data.get(key))
+        if value is not None:
+            return value
+    return None
 
 
 def _number(value: Any) -> Decimal | None:
@@ -191,8 +311,8 @@ def _number(value: Any) -> Decimal | None:
         return Decimal(str(value))
     if isinstance(value, str):
         cleaned = value.strip().replace(" ", "").replace(",", ".")
-        if not cleaned:
-            raise ValueError("Numeric value cannot be empty")
+        if not cleaned:  # the Streams page stores a field left empty as ""
+            return None
         float(cleaned)  # raises ValueError for text that is not a number
         return Decimal(cleaned)
     raise TypeError(f"Unsupported numeric value type: {type(value)}")

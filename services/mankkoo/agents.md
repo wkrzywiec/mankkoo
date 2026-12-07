@@ -152,6 +152,10 @@ SQL filter used in wealth views:
 WHERE (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
 ```
 
+### Investment event types
+
+Every event type of an `investment` or `stocks` stream is listed in `mankkoo/investment/calculation.py` as a purchase, sale or price update. An unlisted type raises `UnknownEventType`, so add new types there first.
+
 ## Environment & Config
 
 `config.py` defines three configs selected via `FLASK_ENV`:

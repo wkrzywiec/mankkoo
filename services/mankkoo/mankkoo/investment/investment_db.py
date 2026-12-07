@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from functools import cached_property, partial
+from itertools import accumulate
 
 import psycopg2.extras
 
@@ -37,26 +38,27 @@ class InvestmentStream:
     active: bool
     in_wealth: bool
     events: list[DatedEvent] = field(default_factory=list)
-    _past: dict[int, calculation.Position] = field(default_factory=dict)
 
     @cached_property
+    def _positions(self) -> list[calculation.Position]:
+        return calculation.history(self.type, self.events)
+
+    @property
     def current(self) -> calculation.Position:
         """Figures after the last event. Only for a stream that has events."""
-        return calculation.history(self.type, self.events)[-1]
+        return self._positions[-1]
 
     @cached_property
-    def _visible_dates(self) -> list[date]:
-        return sorted(e.visible_from for e in self.events)
+    def _timeline(self) -> tuple[list[date], list[int]]:
+        """Event dates in order, each with the latest version (as an index) dated by then."""
+        dated = sorted((e.visible_from, index) for index, e in enumerate(self.events))
+        return [day for day, _ in dated], list(accumulate((i for _, i in dated), max))
 
     def position_on(self, day: date) -> calculation.Position | None:
-        """Figures from the events that had occurred by the midnight starting `day`."""
-        count = bisect_right(self._visible_dates, day)
-        if count == 0:
-            return None
-        if count not in self._past:
-            visible = [e for e in self.events if e.visible_from <= day]
-            self._past[count] = calculation.history(self.type, visible)[-1]
-        return self._past[count]
+        """Figures after the latest version dated by the midnight starting `day`."""
+        dates, latest = self._timeline
+        count = bisect_right(dates, day)
+        return self._positions[latest[count - 1]] if count else None
 
 
 def load_investment_streams() -> list[InvestmentStream]:
@@ -142,8 +144,8 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
     {where_clause};
     """
 
-    current_values = {
-        stream.id: stream.current.current_value
+    saved_values = {
+        stream.id: stream.current.saved_value
         for stream in load_investment_streams()
         if stream.events
     }
@@ -153,7 +155,7 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
         with conn.cursor() as cur:
             cur.execute(query)
             for row in cur.fetchall():
-                balance = row[4] if row[2] == "account" else current_values.get(row[0])
+                balance = row[4] if row[2] == "account" else saved_values.get(row[0])
                 result.append(
                     {
                         "id": str(row[0]),
@@ -199,7 +201,7 @@ def load_investment_transactions(investment_id: str) -> list[dict]:
             "unitsCount": __as_float(position.quantity),
             "pricePerUnit": __as_float(position.unit_price),
             "totalValue": __as_float(position.money),
-            "balance": __as_float(position.current_value),
+            "balance": __as_float(position.saved_value),
             "comment": row[3],
         }
         for row, position in zip(rows, positions)

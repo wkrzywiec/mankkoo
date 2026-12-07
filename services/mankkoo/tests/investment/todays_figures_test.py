@@ -1,16 +1,19 @@
-"""Pins the investment figures as they are today, including the wrong ones.
+"""Investment figures as the views, endpoints and the form show them.
 
-Written before the calculations moved into one module (#111). The follow-up tickets
-(#112, #113, #121) change some of these expectations on purpose.
+Written to pin them before the calculations moved into one module (#111). Some are still
+wrong on purpose: totals, distributions and lists show the saved value until #113, and
+equal rows are counted once until #121.
 """
 
 import uuid
 from datetime import date, datetime
+from types import SimpleNamespace
 
 import pytest
 
 import mankkoo.event_store as es
 import mankkoo.views as views
+from mankkoo.app import handle_notification
 
 
 def _stream(type, subtype, name, wallet, active=True, include_in_wealth=True):
@@ -240,13 +243,14 @@ def test_deposited_vs_value(portfolio):
     views.update_views(date(2024, 1, 1))
 
     assert views.load_view(views.investment_deposited_vs_value_key) == [
-        {"type": "Gold", "deposited": 3200, "value": 1200},
         {"type": "Treasury Bonds", "deposited": 1050, "value": 1100},
-        {"type": "Etf", "deposited": 1600, "value": 900},
+        # half the gold is sold; its saved balance says 1200
+        {"type": "Gold", "deposited": 800, "value": 1000},
+        {"type": "Etf", "deposited": 400, "value": 900},
     ]
     assert views.load_view(views.investment_deposited_vs_value_per_wallet_key) == [
-        {"wallet": "Personal", "deposited": 3750, "value": 1750},
-        {"wallet": "IKE", "deposited": 2100, "value": 1450},
+        {"wallet": "Personal", "deposited": 1350, "value": 1550},
+        {"wallet": "IKE", "deposited": 900, "value": 1450},
     ]
 
 
@@ -256,15 +260,15 @@ def _series(deposited, value):
 
 MONTHS = ["2024-01", "2024-02", "2024-03"]
 NOTHING = _series([0, 0, 0], [0, 0, 0])
-EVERYTHING = _series([4050, 4050, 5850], [4050, 4550, 3200])
+EVERYTHING = _series([4050, 4050, 2250], [4050, 4550, 3000])
 
 
 def test_deposited_vs_value_history(portfolio):
     assert _updated_view(views.investment_deposited_vs_value_history_key) == {
         "dates": MONTHS,
         "types": {
-            "Etf": _series([1000, 1000, 1600], [1000, 1500, 900]),
-            "Gold": _series([2000, 2000, 3200], [2000, 2000, 1200]),
+            "Etf": _series([1000, 1000, 400], [1000, 1500, 900]),
+            "Gold": _series([2000, 2000, 800], [2000, 2000, 1000]),
             "Real Estate": NOTHING,
             "Treasury Bonds": _series([1050, 1050, 1050], [1050, 1050, 1100]),
             "total": EVERYTHING,
@@ -276,8 +280,8 @@ def test_deposited_vs_value_history(portfolio):
         "dates": MONTHS,
         "wallets": {
             "Empty": NOTHING,
-            "IKE": _series([1500, 1500, 2100], [1500, 2000, 1450]),
-            "Personal": _series([2550, 2550, 3750], [2550, 2550, 1750]),
+            "IKE": _series([1500, 1500, 900], [1500, 2000, 1450]),
+            "Personal": _series([2550, 2550, 1350], [2550, 2550, 1550]),
             "total": EVERYTHING,
         },
     }
@@ -288,14 +292,14 @@ def test_deposited_vs_value_history(portfolio):
         "wallets": {
             "Empty": {"Real Estate": NOTHING, "total": NOTHING},
             "IKE": {
-                "Etf": _series([1000, 1000, 1600], [1000, 1500, 900]),
+                "Etf": _series([1000, 1000, 400], [1000, 1500, 900]),
                 "Treasury Bonds": _series([500, 500, 500], [500, 500, 550]),
-                "total": _series([1500, 1500, 2100], [1500, 2000, 1450]),
+                "total": _series([1500, 1500, 900], [1500, 2000, 1450]),
             },
             "Personal": {
-                "Gold": _series([2000, 2000, 3200], [2000, 2000, 1200]),
+                "Gold": _series([2000, 2000, 800], [2000, 2000, 1000]),
                 "Treasury Bonds": _series([550, 550, 550], [550, 550, 550]),
-                "total": _series([2550, 2550, 3750], [2550, 2550, 1750]),
+                "total": _series([2550, 2550, 1350], [2550, 2550, 1550]),
             },
         },
     }
@@ -345,8 +349,8 @@ def _transaction(occured_at, event_type, units, price, total, balance, comment=N
             "etf",
             [
                 _transaction("2024-02-29", "ETF Sold", -4, 150, 600, 900),
-                # a stocks price update shows no unit price
-                _transaction("2024-02-15", "ETF Priced", None, None, None, 1500),
+                # the unit price is derived from the total and the units held
+                _transaction("2024-02-15", "ETF Priced", None, 150, None, 1500),
                 _transaction("2024-01-10", "ETF Bought", 10, 100, 1000, 1000),
             ],
         ),
@@ -408,8 +412,13 @@ def test_form_for_treasury_bonds(test_client):
     assert _submit(test_client, stream, "buy", 1000, units=10)[0] == 201
     assert _submit(test_client, stream, "price_update", 1100)[0] == 201
     assert _submit(test_client, stream, "price_update", 1200)[0] == 201
-    # only 10 bonds were bought, but each price update adds the units held once more
-    assert _submit(test_client, stream, "sell", 500, units=25)[0] == 201
+    # price updates leave the 10 bonds bought as they are
+    status, body = _submit(test_client, stream, "sell", 500, units=11)
+    assert (status, body["details"]) == (
+        400,
+        "Cannot sell more units than currently owned",
+    )
+    assert _submit(test_client, stream, "sell", 500, units=5)[0] == 201
 
     assert _stored(stream) == [
         (
@@ -417,10 +426,10 @@ def test_form_for_treasury_bonds(test_client):
             _data(totalValue=1000, balance=1000, units=10, pricePerUnit=100),
         ),
         ("TreasuryBondsPriced", _data(balance=1100, units=10, pricePerUnit=110)),
-        ("TreasuryBondsPriced", _data(balance=1200, units=20, pricePerUnit=60)),
+        ("TreasuryBondsPriced", _data(balance=1200, units=10, pricePerUnit=120)),
         (
             "TreasuryBondsMatured",
-            _data(totalValue=500, balance=700, units=-25, pricePerUnit=20),
+            _data(totalValue=500, balance=600, units=-5, pricePerUnit=100),
         ),
     ]
 
@@ -549,3 +558,65 @@ def test_blank_numbers_that_no_view_reads_do_not_stop_the_views():
     assert _updated_view(views.investment_deposited_vs_value_key) == [
         {"type": "Etf", "deposited": 1000, "value": 1500}
     ]
+
+
+def test_a_form_sale_after_a_price_rise_shows_in_deposited_vs_value(test_client):
+    stream = _stream("stocks", "ETF", "ETF", "IKE")
+    es.create([stream])
+
+    assert _submit(test_client, stream, "buy", 10_000, units=10)[0] == 201
+    assert _submit(test_client, stream, "price_update", 20_000)[0] == 201
+    assert _submit(test_client, stream, "sell", 10_000, units=5)[0] == 201
+
+    assert _updated_view(views.investment_deposited_vs_value_key) == [
+        {"type": "Etf", "deposited": 0, "value": 10_000}
+    ]
+
+
+def test_history_follows_event_versions():
+    etf = _stream("stocks", "ETF", "ETF", "IKE")
+    es.create([etf])
+    es.store(
+        _events(
+            etf,
+            (
+                datetime(2024, 2, 10),
+                "ETFBought",
+                {"totalValue": 1000, "balance": 1000, "units": 10},
+            ),
+            # dated before the purchase it follows
+            (
+                datetime(2024, 1, 10),
+                "ETFSold",
+                {"totalValue": 600, "balance": 500, "units": 5},
+            ),
+        )
+    )
+
+    history = _updated_view(views.investment_deposited_vs_value_history_key)
+
+    assert history["dates"] == ["2024-01", "2024-02"]
+    assert history["types"]["Etf"] == _series([400, 400], [500, 500])
+
+
+def test_transaction_list_names_an_unknown_event_type(test_client):
+    etf = _stream("stocks", "ETF", "ETF", "IKE")
+    es.create([etf])
+    es.store(_events(etf, (datetime(2024, 1, 10), "ETFSplit", {"units": 10})))
+
+    response = test_client.get(f"/api/investments/transactions/{etf.id}")
+
+    assert response.status_code == 422
+    assert response.get_json()["message"] == "Unknown investment event type: 'ETFSplit'"
+
+
+def test_a_failed_view_update_does_not_stop_the_listener(mocker):
+    update_views = mocker.patch.object(
+        views, "update_views", side_effect=[ValueError("broken event"), None]
+    )
+    notification = SimpleNamespace(channel="events_added", payload="2024-01-01")
+
+    handle_notification(notification)
+    handle_notification(notification)
+
+    assert update_views.call_count == 2

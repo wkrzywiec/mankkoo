@@ -122,7 +122,7 @@ def __totals_by(
 ) -> list[tuple]:
     values = defaultdict(list)
     for stream in streams:
-        values[key(stream)].append(stream.current.current_value)
+        values[key(stream)].append(stream.current.saved_value)
     return [(group, __sum(group_values)) for group, group_values in values.items()]
 
 
@@ -133,10 +133,10 @@ def __total_dropping_repeats(
     stocks = __with_events(investments, "stocks", active_only=active_stocks_only)
     buckets = set(rows)
     buckets |= {
-        (s.current.current_value, s.subtype)
+        (s.current.saved_value, s.subtype)
         for s in __with_events(investments, "investment")
     }
-    buckets.add((__round(__sum(s.current.current_value for s in stocks)), "stocks"))
+    buckets.add((__round(__sum(s.current.saved_value for s in stocks)), "stocks"))
     return __sum(total for total, _ in buckets)
 
 
@@ -330,8 +330,7 @@ def __load_current_total_savings_distribution(
         (
             "Investments",
             __sum(
-                s.current.current_value
-                for s in __with_events(investments, "investment")
+                s.current.saved_value for s in __with_events(investments, "investment")
             ),
         )
     )
@@ -340,7 +339,7 @@ def __load_current_total_savings_distribution(
             "Stocks & ETFs",
             __round(
                 __sum(
-                    s.current.current_value
+                    s.current.saved_value
                     for s in __with_events(investments, "stocks", active_only=False)
                 )
             ),
@@ -374,7 +373,7 @@ def __total_history_per_day(
 
 def __value_on(streams: list[InvestmentStream], day: date) -> Decimal:
     positions = (s.position_on(day) for s in streams)
-    return sum((p.current_value or Decimal(0) for p in positions if p), Decimal(0))
+    return sum((p.saved_value or Decimal(0) for p in positions if p), Decimal(0))
 
 
 def __load_total_history_per_day(
@@ -726,7 +725,7 @@ def __monthly_deposited_and_value(
             position = stream.position_on(__last_day(month))
             if position:
                 total[0] += position.deposited
-                total[1] += position.current_value or 0
+                total[1] += position.current_value
 
     return [
         (*group, __round(deposited), __round(value))
