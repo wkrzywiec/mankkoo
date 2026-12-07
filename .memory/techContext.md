@@ -86,7 +86,6 @@ Defined in `.github/workflows/`:
 
 - **Branch push** (`services-branch.yaml`) — backend pytest + frontend `npm run build`; triggers only on `services/**` changes
 - **Main push** (`services-main.yaml`) — tests + builds and publishes Docker images to `ghcr.io`; coverage to Codecov
-- **Pull requests** (`pull-request.yaml`) — wemake-python-styleguide linter with inline PR review comments
 
 CI installs backend deps with `uv sync --frozen` (locked versions). Local dev uses `uv sync` (allows updates).
 
