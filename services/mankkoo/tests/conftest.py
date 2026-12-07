@@ -1,15 +1,17 @@
 import os
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 import psycopg2
 import pytest
 from testcontainers.postgres import PostgresContainer
 
+import mankkoo.app as mankkoo_app
 import mankkoo.database as db
 import mankkoo.event_store as es
-from mankkoo.app import create_app
 from mankkoo.config import TestConfig
 
 initPostgresContainer = True
@@ -61,6 +63,48 @@ def setup_data():
                 raise
 
 
+LISTENERS = "FROM pg_stat_activity WHERE query = 'LISTEN events_added;'"
+
+
+@pytest.fixture(autouse=True)
+def view_listeners(monkeypatch):
+    """A listener started by a test lives only for that test.
+
+    Listeners never stop on their own: they would pile up and write views into later tests.
+    """
+    threads = []
+    start_listener_thread = mankkoo_app.start_listener_thread
+
+    def start_and_wait_until_listening():
+        listening = __count_listeners()
+        before = set(threading.enumerate())
+        start_listener_thread()
+        threads.extend(set(threading.enumerate()) - before)
+
+        deadline = time.time() + 10
+        while __count_listeners() == listening:
+            assert time.time() < deadline, "The listener did not start"
+            time.sleep(0.05)
+
+    monkeypatch.setattr(
+        mankkoo_app, "start_listener_thread", start_and_wait_until_listening
+    )
+    yield
+
+    if threads:
+        # losing its connection is what ends a listener
+        db.execute(f"SELECT pg_terminate_backend(pid) {LISTENERS};")
+        for thread in threads:
+            thread.join(timeout=10)
+
+
+def __count_listeners() -> int:
+    with db.get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT count(*) {LISTENERS};")
+            return cur.fetchone()[0]
+
+
 @pytest.fixture
 def test_client(app):
     return app.test_client()
@@ -68,8 +112,9 @@ def test_client(app):
 
 @pytest.fixture(scope="session")
 def app():
-    app = create_app(TestConfig)
-    return app
+    # tests that need views updated in the background start a listener themselves
+    with patch.object(mankkoo_app, "start_listener_thread"):
+        return mankkoo_app.create_app(TestConfig)
 
 
 @pytest.fixture

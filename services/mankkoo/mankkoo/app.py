@@ -93,7 +93,11 @@ def handle_notification(notify):
     log.info(
         f"Received notification. Channel: '{notify.channel}'. Payload: '{notify.payload}'"
     )
-    views.update_views(notify.payload)
+    try:
+        views.update_views(notify.payload)
+    except Exception as error:
+        # raising here would end the listener thread and with it every later update
+        log.error(f"Failed to update views: {error}", exc_info=True)
 
 
 if __name__ == "__main__":

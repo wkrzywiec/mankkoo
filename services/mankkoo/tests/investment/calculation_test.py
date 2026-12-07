@@ -49,27 +49,21 @@ def test_history_gives_figures_after_each_event():
     assert figures(calculation.history("stocks", events)) == [
         (10, 1000, 1000, 0),
         (10, 1000, 1500, 500),
-        # today a sale stored with a positive total adds to Deposited
-        (6, 1600, 900, -700),
+        # the saved balance of the sale is not trusted
+        (6, 400, 900, 500),
     ]
 
 
-def test_deposited_takes_the_stored_sign_of_purchases_sales_and_maturities_only():
+@pytest.mark.parametrize("sign", [1, -1])
+def test_the_event_type_decides_the_direction_and_stored_signs_are_ignored(sign):
     events = [
-        Recorded("TreasuryBondsBought", {"totalValue": 500}),
-        Recorded("TreasuryBondsMatured", {"totalValue": -200}),
-        Recorded("GoldSold", {"totalValue": 50}),
-        Recorded("GoldPriced", {"totalValue": 999}),
-        Recorded("SomethingElse", {"totalValue": 999}),
+        Recorded("TreasuryBondsBought", {"totalValue": sign * 500, "units": sign * 5}),
+        Recorded("TreasuryBondsMatured", {"totalValue": sign * 200, "units": sign * 2}),
     ]
 
-    assert [p.deposited for p in calculation.history("investment", events)] == [
-        500,
-        300,
-        350,
-        350,
-        350,
-    ]
+    last = calculation.history("investment", events)[-1]
+
+    assert (last.units, last.deposited, last.current_value) == (3, 300, 300)
 
 
 def test_money_is_added_exactly():
@@ -78,27 +72,31 @@ def test_money_is_added_exactly():
     assert calculation.history("stocks", events)[-1].deposited == Decimal("0.3")
 
 
-def test_event_without_a_saved_balance_has_no_current_value_and_no_profit():
-    events = [bought(100, 100, 1), Recorded("ETFSold", {"totalValue": 10})]
+def test_figures_do_not_depend_on_saved_balances():
+    events = [
+        Recorded("ETFBought", {"totalValue": 100, "units": 1, "balance": 999}),
+        Recorded("ETFSold", {"totalValue": 10, "units": 1}),
+    ]
 
     last = calculation.history("stocks", events)[-1]
 
-    assert (last.current_value, last.profit) == (None, None)
+    assert (last.current_value, last.profit, last.saved_value) == (0, -90, None)
 
 
 def test_numbers_stored_as_text_are_read():
     events = [bought("1 234,56", "1 234,56", "12,3456")]
 
     assert figures(calculation.history("stocks", events)) == [
-        (12.3456, Decimal("1234.56"), Decimal("1234.56"), 0)
+        (Decimal("12.3456"), Decimal("1234.56"), Decimal("1234.56"), 0)
     ]
 
 
 @pytest.mark.parametrize(
-    "stream_type, data, quantity, unit_price, money",
+    "stream_type, event_type, data, quantity, unit_price, money",
     [
         (
             "investment",
+            "TreasuryBondsBought",
             {"units": 5, "pricePerUnit": 100, "totalValue": 500},
             5,
             100,
@@ -106,6 +104,7 @@ def test_numbers_stored_as_text_are_read():
         ),
         (
             "investment",
+            "GoldBought",
             {"weight": 31.1, "unitPrice": 300, "totalValue": 9330},
             Decimal("31.1"),
             300,
@@ -113,19 +112,20 @@ def test_numbers_stored_as_text_are_read():
         ),
         (
             "stocks",
+            "ETFBought",
             {"units": 5, "averagePrice": 100, "pricePerUnit": 7, "totalValue": 500},
             5,
             100,
             500,
         ),
-        ("stocks", {"pricePerUnit": 150}, None, None, None),
-        ("account", {"amount": 40, "totalValue": 1}, None, 40, 40),
+        ("stocks", "ETFBought", {"pricePerUnit": 150}, None, None, None),
+        ("account", "MoneyDeposited", {"amount": 40, "totalValue": 1}, None, 40, 40),
     ],
 )
 def test_an_event_shows_its_own_quantity_price_and_money(
-    stream_type, data, quantity, unit_price, money
+    stream_type, event_type, data, quantity, unit_price, money
 ):
-    [position] = calculation.history(stream_type, [Recorded("Anything", data)])
+    [position] = calculation.history(stream_type, [Recorded(event_type, data)])
 
     assert (position.quantity, position.unit_price, position.money) == (
         quantity,
@@ -165,7 +165,7 @@ HELD = [bought(1000, 1000, 10)]
             4,
             480,
             new_event(
-                "ETFSold", totalValue=480, balance=520, units=-4, averagePrice=120
+                "ETFSold", totalValue=480, balance=600, units=-4, averagePrice=120
             ),
         ),
         (
@@ -196,12 +196,12 @@ HELD = [bought(1000, 1000, 10)]
             new_event(
                 "TreasuryBondsMatured",
                 totalValue=480,
-                balance=520,
+                balance=600,
                 units=-4,
                 pricePerUnit=120,
             ),
         ),
-        # today a bond price update stores the units held, which are then counted again
+        # the units held are saved with a bond price update and not counted again
         (
             "treasury_bonds",
             "price_update",
@@ -221,10 +221,26 @@ def test_record_keeps_the_comment():
     assert record("buy", 1, 10, comment="monthly").data["comment"] == "monthly"
 
 
-def test_record_carries_the_last_saved_balance_over_events_without_one():
-    events = [bought(1000, 1000, 10), Recorded("ETFSplit", {"units": 10})]
+def test_record_saves_the_current_value_calculated_from_the_history():
+    # the saved balance of the earlier sale is wrong
+    events = [
+        bought(1000, 1000, 10),
+        Recorded("ETFSold", {"totalValue": 600, "balance": 400, "units": 5}),
+    ]
 
-    assert record("sell", 20, 300, events).data["balance"] == 700
+    assert record("buy", 1, 100, events).data["balance"] == 600
+
+
+def test_record_rounds_the_value_it_saves_to_grosze():
+    events = [bought(100, 100, 3)]
+
+    assert record("sell", 1, 50, events).data["balance"] == 66.67
+
+
+def test_units_bought_in_fractions_can_all_be_sold():
+    events = [bought(10, 10, 0.1), bought(20, 30, 0.2)]
+
+    assert record("sell", 0.3, 30, events).data["balance"] == 0
 
 
 @pytest.mark.parametrize(
@@ -260,8 +276,194 @@ def test_price_update_is_refused_when_nothing_is_held():
 
 
 def test_a_figure_reads_only_the_stored_fields_it_needs():
-    events = [Recorded("ETFBought", {"totalValue": "", "units": "", "balance": 5})]
+    events = [Recorded("ETFBought", {"totalValue": "?", "units": "?", "balance": 5})]
 
     [position] = calculation.history("stocks", events)
 
-    assert position.current_value == 5
+    assert position.saved_value == 5
+
+
+def test_a_field_left_empty_counts_as_not_recorded():
+    events = [
+        purchase(1000, 10),
+        Recorded("ETFPriced", {"balance": "", "pricePerUnit": "150", "units": ""}),
+    ]
+
+    last = calculation.history("stocks", events)[-1]
+
+    assert (last.units, last.current_value) == (10, 1500)
+
+
+def purchase(money, units, event_type="ETFBought"):
+    return Recorded(event_type, {"totalValue": money, "units": units})
+
+
+def sale(money, units, event_type="ETFSold"):
+    return Recorded(event_type, {"totalValue": money, "units": units})
+
+
+def price_per_unit(price):
+    return Recorded("ETFPriced", {"pricePerUnit": price})
+
+
+def last_figures(*events):
+    last = calculation.history("stocks", list(events))[-1]
+    return (last.deposited, last.current_value, last.profit)
+
+
+def test_selling_half_after_a_price_rise_returns_the_money_put_in():
+    figures_after = last_figures(
+        purchase(10_000, 10), price_per_unit(2_000), sale(10_000, 5)
+    )
+
+    assert figures_after == (0, 10_000, 10_000)
+
+
+def test_selling_everything_leaves_a_negative_deposited_and_keeps_the_profit():
+    figures_after = last_figures(
+        purchase(10_000, 10), price_per_unit(2_000), sale(20_000, 10)
+    )
+
+    assert figures_after == (-10_000, 0, 10_000)
+
+
+def test_a_sale_does_not_change_the_price_of_the_units_that_remain():
+    # the money received differs from what the sold half was worth
+    _, current_value, _ = last_figures(purchase(10_000, 10), sale(7_500, 5))
+
+    assert current_value == 5_000
+
+
+def test_a_purchase_adds_the_money_paid_and_leaves_profit_unchanged():
+    before = [purchase(10_000, 10), price_per_unit(1_200)]
+
+    _, value_before, profit_before = last_figures(*before)
+    _, value_after, profit_after = last_figures(*before, purchase(7_000, 5))
+
+    assert (value_before, value_after) == (12_000, 19_000)
+    assert profit_after == profit_before
+
+
+@pytest.mark.parametrize(
+    "stream_type, bought_type, priced_type, quantity_key",
+    [
+        ("stocks", "ETFBought", "ETFPriced", "units"),
+        ("investment", "TreasuryBondsBought", "TreasuryBondsPriced", "units"),
+        ("investment", "GoldBought", "GoldPriced", "weight"),
+    ],
+)
+def test_price_updates_never_change_the_units_held(
+    stream_type, bought_type, priced_type, quantity_key
+):
+    # the Streams page and the form save the units held with a price update
+    update = Recorded(
+        priced_type, {"balance": 1200, quantity_key: 10, "totalWeight": 10}
+    )
+    events = [
+        Recorded(bought_type, {"totalValue": 1000, quantity_key: 10}),
+        update,
+        update,
+    ]
+
+    assert [p.units for p in calculation.history(stream_type, events)] == [10, 10, 10]
+
+
+def test_a_price_update_recorded_with_a_total_keeps_it_and_derives_the_unit_price():
+    events = [
+        purchase(1000, 10),
+        Recorded("ETFPriced", {"balance": 1500, "averagePrice": 100}),
+    ]
+
+    last = calculation.history("stocks", events)[-1]
+
+    assert (last.current_value, last.unit_price) == (1500, 150)
+
+
+@pytest.mark.parametrize("price_key", ["pricePerUnit", "unitPrice", "averagePrice"])
+def test_a_price_update_without_a_total_is_a_price_per_unit(price_key):
+    events = [purchase(1000, 10), Recorded("ETFPriced", {price_key: 150})]
+
+    last = calculation.history("stocks", events)[-1]
+
+    assert (last.current_value, last.unit_price) == (1500, 150)
+
+
+@pytest.mark.parametrize("spelling", ["TermDeposit", "TermDeposite"])
+def test_a_term_deposit_counts_its_starting_amount_and_ends_with_nothing(spelling):
+    events = [
+        Recorded(f"{spelling}Opened", {"amount": 5000, "balance": 5000}),
+        Recorded(f"{spelling}Finished", {"amount": 5200, "balance": 0}),
+    ]
+
+    assert [
+        (p.deposited, p.current_value, p.profit)
+        for p in calculation.history("investment", events)
+    ] == [(5000, 5000, 0), (-200, 0, 200)]
+
+
+def test_an_investment_fund_sale_without_units_sells_everything():
+    events = [
+        Recorded("InvestmentFundBought", {"totalValue": 1000}),
+        Recorded("InvestmentFundSold", {"totalValue": 900}),
+    ]
+
+    last = calculation.history("investment", events)[-1]
+
+    assert (last.deposited, last.current_value, last.profit) == (100, 0, -100)
+
+
+@pytest.mark.parametrize(
+    "event_type",
+    [
+        "ETFBought",
+        "ETFSold",
+        "ETFPriced",
+        "StockBought",
+        "StockSold",
+        "TreasuryBondsBought",
+        "TreasuryBondsMatured",
+        "TreasuryBondsPriced",
+        "GoldBought",
+        "GoldSold",
+        "GoldPriced",
+        "InvestmentFundBought",
+        "InvestmentFundSold",
+        "TermDepositOpened",
+        "TermDepositFinished",
+        "TermDepositeOpened",
+        "TermDepositeFinished",
+    ],
+)
+def test_every_event_type_the_app_has_offered_is_recognised(event_type):
+    [position] = calculation.history("investment", [Recorded(event_type, {})])
+
+    assert position.profit == 0
+
+
+@pytest.mark.parametrize(
+    "figure", ["units", "deposited", "current_value", "profit", "unit_price"]
+)
+def test_an_unknown_event_type_is_an_error_naming_it(figure):
+    [position] = calculation.history("stocks", [Recorded("ETFSplit", {"units": 10})])
+
+    with pytest.raises(calculation.UnknownEventType, match="'ETFSplit'"):
+        getattr(position, figure)
+
+
+def test_record_refuses_when_the_history_has_an_unknown_event_type():
+    events = [Recorded("ETFSplit", {"units": 10})]
+
+    assert record("buy", 1, 100, events) == Refusal(
+        "Unknown investment event type: 'ETFSplit'"
+    )
+
+
+def test_a_sale_of_more_units_than_held_is_refused_after_repeated_price_updates():
+    update = Recorded("TreasuryBondsPriced", {"balance": 1100, "units": 10})
+    events = [Recorded("TreasuryBondsBought", {"totalValue": 1000, "units": 10})]
+
+    outcome = record(
+        "sell", 11, 1100, events + [update, update], subtype="treasury_bonds"
+    )
+
+    assert outcome == Refusal("Cannot sell more units than currently owned")
