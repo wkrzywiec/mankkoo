@@ -128,9 +128,22 @@ npm install
 
 ### Running locally
 
-The easiest way to run database, backend and frontend service is to execute the following task from the `Taskfile.yaml`.
+#### In Docker
 
-To spinup a database and backend service:
+The backend can use one of two databases:
+
+| Mode | Command | Database |
+|---|---|---|
+| Local (default) | `task run` | `mankkoo-postgres` from this project, published on port 5433 |
+| Shared | `task run:shared` | `mankkoo` database in a `local-postgres` container you already run |
+
+Both start the UI and the backend on the published images. Running the other command switches the backend over.
+
+The local mode needs nothing but Docker. The shared mode needs a running Postgres container named `local-postgres`, attached to a Docker network named `local-db`, with a `mankkoo` database and the `postgres`/`postgres` credentials. Its settings are in `docker-compose.shared.yaml`.
+
+#### Development mode
+
+To spinup a local database and backend service:
 
 ```bash
 task mankkoo:dev
@@ -139,7 +152,7 @@ task mankkoo:dev
 In a separate terminal, start the UI by running:
 
 ```bash
-task mankkoo:ui
+task ui:dev
 ```
 
 If you prefer not to use the predefined commands in the `Taskfile.yaml`, you can check their definitions in the relevant files.
@@ -148,7 +161,7 @@ If you prefer not to use the predefined commands in the `Taskfile.yaml`, you can
 
 To access the website, open: http://localhost:3000/
 
-To access the pgAdmin website, open: http://localhost:5050/
+`task run` and `task run:shared` don't start pgAdmin. To start it together with the local database, run `task infra`, then open: http://localhost:5050/
 (Username: admin@admin.com, Password: admin)
 
 To list all available tasks defined in the `Taskfile.yaml`, run the following command:
@@ -158,6 +171,8 @@ task -l
 ```
 
 ### Backup
+
+The `backup` and `restore` tasks work only with the local database (`mankkoo-postgres`).
 
 To create a backup, run the following command:
 

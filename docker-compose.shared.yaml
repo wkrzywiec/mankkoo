@@ -1,0 +1,15 @@
+# Overrides for running against the shared `local-postgres` instance instead of
+# the project's own `mankkoo-postgres`. Use it through `task run:shared`.
+services:
+  core:
+    environment:
+      - DB_HOST=local-postgres
+    depends_on: !reset {}
+    restart: on-failure
+    networks:
+      - default
+      - local-db
+
+networks:
+  local-db:
+    external: true
