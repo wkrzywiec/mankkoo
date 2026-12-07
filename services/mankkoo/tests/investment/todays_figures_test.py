@@ -39,35 +39,102 @@ def portfolio():
     empty = _stream("investment", "real_estate", "No events yet", "Empty")
     savings = _stream("account", "savings", "Savings", "Personal")
     checking = _stream("account", "checking", "Checking", "Personal")
-    streams = [etf, bonds, twin_bonds, gold, excluded, inactive, empty, savings, checking]
+    streams = [
+        etf,
+        bonds,
+        twin_bonds,
+        gold,
+        excluded,
+        inactive,
+        empty,
+        savings,
+        checking,
+    ]
 
     events = [
         *_events(
             etf,
-            (datetime(2024, 1, 10), "ETFBought", {"totalValue": 1000, "balance": 1000, "units": 10, "averagePrice": 100}),
-            (datetime(2024, 2, 15), "ETFPriced", {"balance": 1500, "pricePerUnit": 150}),
+            (
+                datetime(2024, 1, 10),
+                "ETFBought",
+                {"totalValue": 1000, "balance": 1000, "units": 10, "averagePrice": 100},
+            ),
+            (
+                datetime(2024, 2, 15),
+                "ETFPriced",
+                {"balance": 1500, "pricePerUnit": 150},
+            ),
             # a sale stores a positive total, as the form does; noon on the last day of a month
-            (datetime(2024, 2, 29, 12), "ETFSold", {"totalValue": 600, "balance": 900, "units": -4, "averagePrice": 150}),
+            (
+                datetime(2024, 2, 29, 12),
+                "ETFSold",
+                {"totalValue": 600, "balance": 900, "units": -4, "averagePrice": 150},
+            ),
         ),
         *_events(
             bonds,
-            (datetime(2024, 1, 20), "TreasuryBondsBought", {"totalValue": 500, "balance": 500, "units": 5, "pricePerUnit": 100}),
-            (datetime(2024, 3, 5), "TreasuryBondsPriced", {"balance": 550, "units": 5, "pricePerUnit": 110, "comment": "new price"}),
+            (
+                datetime(2024, 1, 20),
+                "TreasuryBondsBought",
+                {"totalValue": 500, "balance": 500, "units": 5, "pricePerUnit": 100},
+            ),
+            (
+                datetime(2024, 3, 5),
+                "TreasuryBondsPriced",
+                {
+                    "balance": 550,
+                    "units": 5,
+                    "pricePerUnit": 110,
+                    "comment": "new price",
+                },
+            ),
         ),
-        *_events(twin_bonds, (datetime(2024, 1, 20), "TreasuryBondsBought", {"totalValue": 550, "balance": 550, "units": 5})),
+        *_events(
+            twin_bonds,
+            (
+                datetime(2024, 1, 20),
+                "TreasuryBondsBought",
+                {"totalValue": 550, "balance": 550, "units": 5},
+            ),
+        ),
         *_events(
             gold,
-            (datetime(2024, 1, 5), "GoldBought", {"totalValue": 2000, "balance": 2000, "weight": 10, "unitPrice": 200}),
-            (datetime(2024, 3, 1), "GoldSold", {"totalValue": 1200, "balance": 1200, "weight": 5, "unitPrice": 240}),
+            (
+                datetime(2024, 1, 5),
+                "GoldBought",
+                {"totalValue": 2000, "balance": 2000, "weight": 10, "unitPrice": 200},
+            ),
+            (
+                datetime(2024, 3, 1),
+                "GoldSold",
+                {"totalValue": 1200, "balance": 1200, "weight": 5, "unitPrice": 240},
+            ),
         ),
-        *_events(excluded, (datetime(2024, 1, 10), "ETFBought", {"totalValue": 300, "balance": 300, "units": 3})),
-        *_events(inactive, (datetime(2024, 1, 10), "ETFBought", {"totalValue": 70, "balance": 70, "units": 1})),
+        *_events(
+            excluded,
+            (
+                datetime(2024, 1, 10),
+                "ETFBought",
+                {"totalValue": 300, "balance": 300, "units": 3},
+            ),
+        ),
+        *_events(
+            inactive,
+            (
+                datetime(2024, 1, 10),
+                "ETFBought",
+                {"totalValue": 70, "balance": 70, "units": 1},
+            ),
+        ),
         *_events(
             savings,
             (datetime(2024, 1, 2), "AccountOpened", {"balance": 0}),
             (datetime(2024, 1, 3), "MoneyDeposited", {"amount": 4000, "balance": 4000}),
         ),
-        *_events(checking, (datetime(2024, 1, 2), "MoneyDeposited", {"amount": 100, "balance": 100})),
+        *_events(
+            checking,
+            (datetime(2024, 1, 2), "MoneyDeposited", {"amount": 100, "balance": 100}),
+        ),
     ]
     es.create(streams)
     es.store(events)
@@ -107,7 +174,17 @@ def test_total_history_and_monthly_income(portfolio):
     assert len(history["date"]) == 64
     assert {
         day: totals[day]
-        for day in ["2024-01-02", "2024-01-03", "2024-01-05", "2024-01-10", "2024-01-20", "2024-02-15", "2024-02-29", "2024-03-01", "2024-03-05"]
+        for day in [
+            "2024-01-02",
+            "2024-01-03",
+            "2024-01-05",
+            "2024-01-10",
+            "2024-01-20",
+            "2024-02-15",
+            "2024-02-29",
+            "2024-03-01",
+            "2024-03-05",
+        ]
     } == {
         "2024-01-02": 100,
         "2024-01-03": 4100,
@@ -143,9 +220,19 @@ def test_investment_indicators_and_distributions(portfolio):
     assert views.load_view(views.investment_types_distribution_per_wallet_key) == [
         {"wallet": "IKE", "type": "Etf", "total": 1200, "percentage": 0.6857},
         {"wallet": "IKE", "type": "Treasury Bonds", "total": 550, "percentage": 0.3143},
-        {"wallet": "Personal", "type": "Savings Accounts", "total": 4000, "percentage": 0.6957},
+        {
+            "wallet": "Personal",
+            "type": "Savings Accounts",
+            "total": 4000,
+            "percentage": 0.6957,
+        },
         {"wallet": "Personal", "type": "Gold", "total": 1200, "percentage": 0.2087},
-        {"wallet": "Personal", "type": "Treasury Bonds", "total": 550, "percentage": 0.0957},
+        {
+            "wallet": "Personal",
+            "type": "Treasury Bonds",
+            "total": 550,
+            "percentage": 0.0957,
+        },
     ]
 
 
@@ -183,7 +270,9 @@ def test_deposited_vs_value_history(portfolio):
             "total": EVERYTHING,
         },
     }
-    assert views.load_view(views.investment_deposited_vs_value_history_per_wallet_key) == {
+    assert views.load_view(
+        views.investment_deposited_vs_value_history_per_wallet_key
+    ) == {
         "dates": MONTHS,
         "wallets": {
             "Empty": NOTHING,
@@ -192,7 +281,9 @@ def test_deposited_vs_value_history(portfolio):
             "total": EVERYTHING,
         },
     }
-    assert views.load_view(views.investment_deposited_vs_value_history_by_type_per_wallet_key) == {
+    assert views.load_view(
+        views.investment_deposited_vs_value_history_by_type_per_wallet_key
+    ) == {
         "dates": MONTHS,
         "wallets": {
             "Empty": {"Real Estate": NOTHING, "total": NOTHING},
@@ -213,7 +304,16 @@ def test_deposited_vs_value_history(portfolio):
 def test_investment_list(portfolio, test_client):
     investments = test_client.get("/api/investments").get_json()
 
-    assert [i["balance"] for i in investments] == [4000, 1200, 900, 550, 550, 300, 70, 0]
+    assert [i["balance"] for i in investments] == [
+        4000,
+        1200,
+        900,
+        550,
+        550,
+        300,
+        70,
+        0,
+    ]
     assert {i["name"]: i["balance"] for i in investments} == {
         "Savings": 4000,
         "Gold": 1200,
@@ -253,7 +353,15 @@ def _transaction(occured_at, event_type, units, price, total, balance, comment=N
         (
             "bonds",
             [
-                _transaction("2024-03-05", "Treasury Bonds Priced", 5, 110, None, 550, "new price"),
+                _transaction(
+                    "2024-03-05",
+                    "Treasury Bonds Priced",
+                    5,
+                    110,
+                    None,
+                    550,
+                    "new price",
+                ),
                 _transaction("2024-01-20", "Treasury Bonds Bought", 5, 100, 500, 500),
             ],
         ),
@@ -273,7 +381,12 @@ def test_transaction_list(portfolio, test_client, name, expected):
 
 
 def _submit(test_client, stream, event_type, total_value, units=None):
-    body = {"streamId": str(stream.id), "eventType": event_type, "occuredAt": "2024-05-01", "totalValue": total_value}
+    body = {
+        "streamId": str(stream.id),
+        "eventType": event_type,
+        "occuredAt": "2024-05-01",
+        "totalValue": total_value,
+    }
     if units is not None:
         body["units"] = units
     response = test_client.post("/api/investments/events", json=body)
@@ -299,10 +412,16 @@ def test_form_for_treasury_bonds(test_client):
     assert _submit(test_client, stream, "sell", 500, units=25)[0] == 201
 
     assert _stored(stream) == [
-        ("TreasuryBondsBought", _data(totalValue=1000, balance=1000, units=10, pricePerUnit=100)),
+        (
+            "TreasuryBondsBought",
+            _data(totalValue=1000, balance=1000, units=10, pricePerUnit=100),
+        ),
         ("TreasuryBondsPriced", _data(balance=1100, units=10, pricePerUnit=110)),
         ("TreasuryBondsPriced", _data(balance=1200, units=20, pricePerUnit=60)),
-        ("TreasuryBondsMatured", _data(totalValue=500, balance=700, units=-25, pricePerUnit=20)),
+        (
+            "TreasuryBondsMatured",
+            _data(totalValue=500, balance=700, units=-25, pricePerUnit=20),
+        ),
     ]
 
 
@@ -315,7 +434,10 @@ def test_form_for_etf(test_client):
     assert _submit(test_client, stream, "sell", 480, units=4)[0] == 201
 
     status, body = _submit(test_client, stream, "sell", 100, units=7)
-    assert (status, body["details"]) == (400, "Cannot sell more units than currently owned")
+    assert (status, body["details"]) == (
+        400,
+        "Cannot sell more units than currently owned",
+    )
 
     assert _stored(stream) == [
         ("ETFBought", _data(totalValue=1000, balance=1000, units=10, averagePrice=100)),
@@ -327,19 +449,63 @@ def test_form_for_etf(test_client):
 @pytest.mark.parametrize(
     "type, subtype, event_type, total_value, units, details",
     [
-        ("stocks", "ETF", "buy", 100, None, "Missing required fields for buy/sell event"),
-        ("stocks", "ETF", "sell", 100, None, "Missing required fields for buy/sell event"),
+        (
+            "stocks",
+            "ETF",
+            "buy",
+            100,
+            None,
+            "Missing required fields for buy/sell event",
+        ),
+        (
+            "stocks",
+            "ETF",
+            "sell",
+            100,
+            None,
+            "Missing required fields for buy/sell event",
+        ),
         ("stocks", "ETF", "buy", 100, 0, "Units must be greater than zero"),
         ("stocks", "ETF", "sell", 0, 1, "Total value must be greater than zero"),
-        ("stocks", "ETF", "price_update", 0, None, "Total value must be greater than zero"),
-        ("stocks", "ETF", "price_update", 100, None, "Cannot update price without owned units"),
-        ("stocks", "ETF", "sell", 100, 1, "Cannot sell more units than currently owned"),
+        (
+            "stocks",
+            "ETF",
+            "price_update",
+            0,
+            None,
+            "Total value must be greater than zero",
+        ),
+        (
+            "stocks",
+            "ETF",
+            "price_update",
+            100,
+            None,
+            "Cannot update price without owned units",
+        ),
+        (
+            "stocks",
+            "ETF",
+            "sell",
+            100,
+            1,
+            "Cannot sell more units than currently owned",
+        ),
         ("stocks", "ETF", "gift", 100, 1, "Invalid event type: gift"),
         ("investment", "gold", "gift", 100, 1, "Unsupported investment subtype: gold"),
-        ("account", "savings", "buy", 100, 1, "Invalid stream type: account. Must be investments or stocks"),
+        (
+            "account",
+            "savings",
+            "buy",
+            100,
+            1,
+            "Invalid stream type: account. Must be investments or stocks",
+        ),
     ],
 )
-def test_form_refusals(test_client, type, subtype, event_type, total_value, units, details):
+def test_form_refusals(
+    test_client, type, subtype, event_type, total_value, units, details
+):
     stream = _stream(type, subtype, "Refusing", "IKE")
     es.create([stream])
 

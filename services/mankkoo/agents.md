@@ -45,7 +45,9 @@ mankkoo/              # application source
     models.py         # Bank/Account/Importer enums & ABC
   controller/         # APIFlask blueprints (one per domain)
   investment/
-    investment_db.py
+    calculation.py    # investment figure rules, no DB (docs/adr/0001)
+    investment.py     # records investment form actions
+    investment_db.py  # fetches investment events and lists
   stream/
     stream_db.py
   util/
