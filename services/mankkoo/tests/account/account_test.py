@@ -7,6 +7,7 @@ import pytest
 
 import mankkoo.account.account as account
 import mankkoo.account.account_db as account_db
+import mankkoo.app as app
 import mankkoo.data_for_test as td
 import mankkoo.database as db
 import mankkoo.event_store as es
@@ -129,6 +130,7 @@ def test_new_operations_are_added_and_balance_is_calculated(mocker):
 
 def test_new_operations_are_added_and_views_are_updated(mocker):
     # GIVEN
+    app.start_listener_thread()
     account_stream = td.any_account_stream()
     account_id = account_stream.id
     es.create([account_stream])
