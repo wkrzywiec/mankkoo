@@ -118,7 +118,7 @@ def history(stream_type: str, events: Sequence[RecordedEvent]) -> list[Position]
 
 def record(
     subtype: str,
-    events: Sequence[RecordedEvent],
+    event_history: Sequence[RecordedEvent],
     action: str,
     units: float | None,
     total_value: float | None,
@@ -131,7 +131,7 @@ def record(
 
     units_held = 0.0
     value = 0.0
-    for event in events:
+    for event in event_history:
         units_held = _units_after(units_held, event)
         saved_value = _number(event.data.get("balance"))
         if saved_value is not None:
