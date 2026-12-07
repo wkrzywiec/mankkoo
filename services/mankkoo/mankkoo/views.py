@@ -126,18 +126,16 @@ def __totals_by(
     return [(group, __sum(group_values)) for group, group_values in values.items()]
 
 
-def __total_dropping_repeats(
-    rows: list[tuple], investments: list[InvestmentStream], active_stocks_only: bool
+def __total_with_investments(
+    balances: list[Decimal | None],
+    investments: list[InvestmentStream],
+    active_stocks_only: bool,
 ) -> Decimal | None:
-    """Adds investments and stocks to (total, type) rows. Equal rows count once, which is wrong (#121)."""
-    stocks = __with_events(investments, "stocks", active_only=active_stocks_only)
-    buckets = set(rows)
-    buckets |= {
-        (s.current.current_value, s.subtype)
-        for s in __with_events(investments, "investment")
-    }
-    buckets.add((__sum(s.current.current_value for s in stocks), "stocks"))
-    return __sum(total for total, _ in buckets)
+    """Sum of the balances and the Current values of the investments and stocks in Wealth."""
+    streams = __with_events(investments, "investment") + __with_events(
+        investments, "stocks", active_only=active_stocks_only
+    )
+    return __sum([*balances, *(s.current.current_value for s in streams)])
 
 
 def __load_savings_balances(wealth_only: bool) -> list[tuple]:
@@ -238,14 +236,13 @@ def __load_current_total_savings(investments: list[InvestmentStream]) -> Decimal
             retirement_latest_version l ON e.stream_id = l.id AND l.version = e.version
     )
 
-    SELECT total, type FROM accounts_balance
-        UNION
-    SELECT total, type FROM retirement_balance;
+    SELECT total FROM accounts_balance
+        UNION ALL
+    SELECT total FROM retirement_balance;
     """
 
-    result = __total_dropping_repeats(
-        __fetch_all(query), investments, active_stocks_only=False
-    )
+    balances = [total for (total,) in __fetch_all(query)]
+    result = __total_with_investments(balances, investments, active_stocks_only=False)
     if result is None:
         log.warning("Total savings calculation returned None, defaulting to 0")
     return 0 if result is None else result
@@ -511,9 +508,7 @@ def __monthly_income(investments: list[InvestmentStream]) -> None:
 def __investment_indicators(investments: list[InvestmentStream]) -> None:
     log.info(f"Updating '{investment_indicators_key}' view...")
     savings = __sum(balance for _, balance in __load_savings_balances(wealth_only=True))
-    result = __total_dropping_repeats(
-        [(savings, "savings")], investments, active_stocks_only=True
-    )
+    result = __total_with_investments([savings], investments, active_stocks_only=True)
 
     view_content = {
         "totalInvestments": 0 if result is None else result,
