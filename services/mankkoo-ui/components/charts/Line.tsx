@@ -7,20 +7,19 @@ import zoomPlugin from 'chartjs-plugin-zoom';
 import 'chartjs-adapter-moment';
 
 import { mankkooColors } from "@/app/colors";
+import EmptyState from "@/components/elements/EmptyState";
 
 ChartJS.register(zoomPlugin, Tooltip, ChartDataLabels, LinearScale, CategoryScale, PointElement, LineElement, TimeScale);
 
 export default function LineChart({x, y, seriesName}: {x?: string[], y?: number[], seriesName?: string}) {
 
-    const labels = x === undefined ? ['2025-01-01', '2025-02-01', '2025-03-01', '2025-04-01', '2025-05-01', '2025-06-01', '2025-07-01'] : x;
-    const data = y === undefined ? [65, 59, 80, 81, 56, 55, 40] : y;
-    const label = seriesName === undefined ? 'Dummy series' : seriesName;
-    
+    if (!x?.length || !y?.length) return <EmptyState />
+
     const lineChartData = {
-        labels: labels,
+        labels: x,
         datasets: [{
-          label: label,
-          data: data,
+          label: seriesName,
+          data: y,
           fill: true,
           backgroundColor: mankkooColors[0],
           borderColor: mankkooColors[0],

@@ -4,6 +4,7 @@ import { Chart as ChartJS, BarElement, Tooltip, Legend, CategoryScale, LinearSca
 import { Bar } from "react-chartjs-2";
 
 import { Colors } from "@/app/colors";
+import EmptyState from "@/components/elements/EmptyState";
 
 ChartJS.register(BarElement, Tooltip, Legend, CategoryScale, LinearScale);
 
@@ -15,17 +16,15 @@ interface BarChartProps {
 
 export default function BarChart({ x, y, seriesName }: BarChartProps) {
 
-    const labels = x ?? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'];
-    const data = y ?? [65, 59, 80, 81, 56, 55, 40];
-    const label = seriesName ?? 'Income';
+    if (!x?.length || !y?.length) return <EmptyState />;
 
-    const barColors = data.map(v => (v >= 0 ? Colors.Green : Colors.Red));
+    const barColors = y.map(v => (v >= 0 ? Colors.Green : Colors.Red));
 
     const barChartData = {
-        labels,
+        labels: x,
         datasets: [{
-            label,
-            data,
+            label: seriesName,
+            data: y,
             backgroundColor: barColors,
             borderColor: barColors,
         }]
