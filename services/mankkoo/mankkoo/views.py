@@ -76,7 +76,7 @@ def update_views(oldest_occured_event_date: date):
     __investment_deposited_vs_value_history_by_type_per_wallet(investments)
 
 
-def __held(
+def __with_events(
     investments: list[InvestmentStream],
     stream_type: str | None = None,
     active_only: bool = True,
@@ -130,10 +130,11 @@ def __total_dropping_repeats(
     rows: list[tuple], investments: list[InvestmentStream], active_stocks_only: bool
 ) -> Decimal | None:
     """Adds investments and stocks to (total, type) rows. Equal rows count once, which is wrong (#121)."""
-    stocks = __held(investments, "stocks", active_only=active_stocks_only)
+    stocks = __with_events(investments, "stocks", active_only=active_stocks_only)
     buckets = set(rows)
     buckets |= {
-        (s.current.current_value, s.subtype) for s in __held(investments, "investment")
+        (s.current.current_value, s.subtype)
+        for s in __with_events(investments, "investment")
     }
     buckets.add((__round(__sum(s.current.current_value for s in stocks)), "stocks"))
     return __sum(total for total, _ in buckets)
@@ -328,7 +329,10 @@ def __load_current_total_savings_distribution(
     rows.append(
         (
             "Investments",
-            __sum(s.current.current_value for s in __held(investments, "investment")),
+            __sum(
+                s.current.current_value
+                for s in __with_events(investments, "investment")
+            ),
         )
     )
     rows.append(
@@ -337,7 +341,7 @@ def __load_current_total_savings_distribution(
             __round(
                 __sum(
                     s.current.current_value
-                    for s in __held(investments, "stocks", active_only=False)
+                    for s in __with_events(investments, "stocks", active_only=False)
                 )
             ),
         )
@@ -429,8 +433,8 @@ def __load_total_history_per_day(
 
     wealth_investments = [s for s in investments if s.in_wealth]
     result: dict[str, list] = {"date": [], "total": []}
-    for day, balance, other_streams in __fetch_all(query):
-        if other_streams or wealth_investments:
+    for day, balance, other_stream_count in __fetch_all(query):
+        if other_stream_count or wealth_investments:
             result["date"].append(day.strftime("%Y-%m-%d"))
             result["total"].append(balance + __value_on(wealth_investments, day))
     return result
@@ -485,8 +489,8 @@ def __load_monthly_income(investments: list[InvestmentStream]) -> dict[str, list
 
     wealth_investments = [s for s in investments if s.in_wealth]
     result: dict[str, list] = {"date": [], "total": []}
-    for month_start, income, other_streams in __fetch_all(query):
-        if other_streams or wealth_investments:
+    for month_start, income, other_stream_count in __fetch_all(query):
+        if other_stream_count or wealth_investments:
             change = __value_on(
                 wealth_investments, __last_day(month_start)
             ) - __value_on(wealth_investments, month_start)
@@ -543,8 +547,8 @@ def __load_investment_types_distribution(
         "Loading investment types distribution by type (including savings accounts)..."
     )
     # a subtype used by both stream types gets a row for each
-    rows = __totals_by(__held(investments, "investment"), lambda s: s.subtype)
-    rows += __totals_by(__held(investments, "stocks"), lambda s: s.subtype)
+    rows = __totals_by(__with_events(investments, "investment"), lambda s: s.subtype)
+    rows += __totals_by(__with_events(investments, "stocks"), lambda s: s.subtype)
     savings = __load_savings_balances(wealth_only=True)
     if savings:
         rows.append(("Savings Accounts", __sum(balance for _, balance in savings)))
@@ -574,7 +578,9 @@ def __load_investment_wallets_distribution(
     log.info(
         "Loading investment distribution by wallet (including savings accounts, merged by wallet)..."
     )
-    per_source = __totals_by(__held(investments, wealth_only=False), lambda s: s.wallet)
+    per_source = __totals_by(
+        __with_events(investments, wealth_only=False), lambda s: s.wallet
+    )
     per_source += __load_savings_balances(wealth_only=False)
 
     totals = defaultdict(list)
@@ -605,11 +611,11 @@ def __load_investment_types_distribution_per_wallet(
     )
     rows = []
     for stream_type in ["investment", "stocks"]:
-        held = __held(investments, stream_type, wealth_only=False)
+        streams = __with_events(investments, stream_type, wealth_only=False)
         rows += [
             (wallet, subtype, total)
             for (wallet, subtype), total in __totals_by(
-                held, lambda s: (s.wallet, s.subtype)
+                streams, lambda s: (s.wallet, s.subtype)
             )
         ]
     rows += [
@@ -645,7 +651,7 @@ def __deposited_and_value_by(
 ) -> list[tuple]:
     """(group, deposited, value) of investments in wealth, largest value first."""
     groups = defaultdict(list)
-    for stream in __held(investments):
+    for stream in __with_events(investments):
         groups[key(stream)].append(stream.current)
     rows = [
         (

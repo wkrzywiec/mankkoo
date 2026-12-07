@@ -257,3 +257,11 @@ def test_price_update_is_refused_when_nothing_is_held():
     assert record("price_update", total_value=100) == Refusal(
         "Cannot update price without owned units"
     )
+
+
+def test_a_figure_reads_only_the_stored_fields_it_needs():
+    events = [Recorded("ETFBought", {"totalValue": "", "units": "", "balance": 5})]
+
+    [position] = calculation.history("stocks", events)
+
+    assert position.current_value == 5

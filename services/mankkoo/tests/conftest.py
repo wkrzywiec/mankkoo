@@ -12,7 +12,6 @@ import mankkoo.event_store as es
 from mankkoo.app import create_app
 from mankkoo.config import TestConfig
 
-postgres = PostgresContainer("postgres:16-alpine")
 initPostgresContainer = True
 
 
@@ -22,6 +21,8 @@ def setup(request):
 
     if initPostgresContainer:
         print("Starting PostgreSQL testcontainer...")
+        # created here, so that tests replacing this fixture run without Docker
+        postgres = PostgresContainer("postgres:16-alpine")
         postgres.start()
 
         def remove_container():

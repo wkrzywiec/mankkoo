@@ -513,3 +513,39 @@ def test_form_refusals(
 
     assert (status, body["result"], body["details"]) == (400, "Failure", details)
     assert _stored(stream) == []
+
+
+def test_blank_numbers_that_no_view_reads_do_not_stop_the_views():
+    # the Streams page stores a field left empty as ""
+    etf = _stream("stocks", "ETF", "ETF", "IKE")
+    closed = _stream("stocks", "ETF", "Closed", "IKE", active=False)
+    es.create([etf, closed])
+    es.store(
+        [
+            *_events(
+                etf,
+                (
+                    datetime(2024, 1, 10),
+                    "ETFBought",
+                    {"totalValue": "1000", "balance": "1000", "units": "10"},
+                ),
+                (
+                    datetime(2024, 2, 10),
+                    "ETFPriced",
+                    {"balance": "1500", "units": "", "averagePrice": ""},
+                ),
+            ),
+            *_events(
+                closed,
+                (
+                    datetime(2024, 1, 10),
+                    "ETFBought",
+                    {"totalValue": "", "balance": "70", "units": ""},
+                ),
+            ),
+        ]
+    )
+
+    assert _updated_view(views.investment_deposited_vs_value_key) == [
+        {"type": "Etf", "deposited": 1000, "value": 1500}
+    ]

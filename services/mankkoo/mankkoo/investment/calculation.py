@@ -3,12 +3,15 @@
 Two operations: `history` gives an investment's figures after each of its events,
 `record` turns a new action into the event to store, or the reason for refusing it.
 
+Each figure reads stored fields only when asked for, so an unreadable field
+affects only the figures that depend on it.
 Some rules here are known to be wrong and are kept on purpose until #112.
 Money is added as Decimal, units as float, matching how each was always calculated.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import islice
 from typing import Any, Protocol, Sequence
 
 # event types whose money counts towards Deposited, whatever the sign stored with it
@@ -35,12 +38,30 @@ class RecordedEvent(Protocol):
 
 @dataclass(frozen=True)
 class Position:
-    """An investment's figures after one of its events."""
+    """An investment's figures after the event at `index`."""
 
     stream_type: str
-    event: RecordedEvent
-    units: float
-    deposited: Decimal
+    events: Sequence[RecordedEvent]
+    index: int
+
+    @property
+    def event(self) -> RecordedEvent:
+        return self.events[self.index]
+
+    @property
+    def units(self) -> float:
+        units = 0.0
+        for event in islice(self.events, self.index + 1):
+            units = _units_after(units, event)
+        return units
+
+    @property
+    def deposited(self) -> Decimal:
+        deposited = Decimal(0)
+        for event in islice(self.events, self.index + 1):
+            if event.event_type.endswith(_MONEY_MOVING_SUFFIXES):
+                deposited += _number(event.data.get("totalValue")) or 0
+        return deposited
 
     @property
     def current_value(self) -> Decimal | None:
@@ -92,15 +113,7 @@ class Refusal:
 
 
 def history(stream_type: str, events: Sequence[RecordedEvent]) -> list[Position]:
-    positions = []
-    units = 0.0
-    deposited = Decimal(0)
-    for event in events:
-        units = _units_after(units, event)
-        if event.event_type.endswith(_MONEY_MOVING_SUFFIXES):
-            deposited += _number(event.data.get("totalValue")) or 0
-        positions.append(Position(stream_type, event, units, deposited))
-    return positions
+    return [Position(stream_type, events, index) for index in range(len(events))]
 
 
 def record(
