@@ -1,7 +1,6 @@
 """Investment figures as the views, endpoints and the form show them.
 
-Written to pin them before the calculations moved into one module (#111). Some are still
-wrong on purpose: equal rows are counted once until #121.
+Written to pin them before the calculations moved into one module (#111).
 """
 
 import uuid
@@ -33,7 +32,7 @@ def _events(stream, *entries):
 def portfolio():
     etf = _stream("stocks", "ETF", "ETF", "IKE")
     bonds = _stream("investment", "treasury_bonds", "Bonds", "IKE")
-    # same subtype and value as `bonds` once both are worth 550 (#121)
+    # same subtype and value as `bonds` once both are worth 550
     twin_bonds = _stream("investment", "treasury_bonds", "Twin bonds", "Personal")
     gold = _stream("investment", "gold", "Gold", "Personal")
     excluded = _stream("stocks", "ETF", "Excluded ETF", "IKE", include_in_wealth=False)
@@ -152,7 +151,7 @@ def test_total_savings_and_distribution(portfolio):
     views.update_views(date(2024, 1, 1))
 
     assert views.load_view(views.main_indicators_key) == {
-        "savings": 6620,
+        "savings": 7170,
         "netWorth": None,
         "lastMonthIncome": 0,
         "lastMonthSpending": None,
@@ -208,7 +207,7 @@ def test_total_history_and_monthly_income(portfolio):
 def test_investment_indicators_and_distributions(portfolio):
     views.update_views(date(2024, 1, 1))
 
-    assert views.load_view(views.investment_indicators_key)["totalInvestments"] == 6450
+    assert views.load_view(views.investment_indicators_key)["totalInvestments"] == 7000
     assert views.load_view(views.investment_types_distribution_key) == [
         {"type": "Savings Accounts", "total": 4000, "percentage": 0.5714},
         {"type": "Treasury Bonds", "total": 1100, "percentage": 0.1571},

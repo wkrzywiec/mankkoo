@@ -149,6 +149,33 @@ def test_a_fraction_of_a_grosz_reads_the_same_everywhere(test_client):
     assert view(views.total_history_per_day_key)["total"][0] == 133.34
 
 
+def test_investments_of_the_same_subtype_and_value_are_each_counted():
+    twins = [
+        _stream("investment", "treasury_bonds", name) for name in ("First", "Second")
+    ]
+    savings = _stream("account", "savings", "Savings")
+    es.create([*twins, savings])
+    for stream in twins:
+        es.store(
+            _events(
+                stream,
+                (
+                    datetime(2024, 1, 10),
+                    "TreasuryBondsBought",
+                    {"totalValue": 500, "units": 5},
+                ),
+            )
+        )
+    es.store(
+        _events(savings, (datetime(2024, 1, 10), "MoneyDeposited", {"balance": 100}))
+    )
+
+    view = _updated_views()
+
+    assert view(views.main_indicators_key)["savings"] == 1100
+    assert view(views.investment_indicators_key)["totalInvestments"] == 1100
+
+
 def test_investment_list_names_an_unknown_event_type(test_client):
     stream = _stream("stocks", "ETF", "ETF")
     es.create([stream])
