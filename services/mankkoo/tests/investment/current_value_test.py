@@ -12,11 +12,9 @@ import mankkoo.event_store as es
 import mankkoo.views as views
 
 
-def _stream(type, subtype, name, wallet="IKE", active=True, include_in_wealth=True):
+def _stream(type, subtype, name, wallet="IKE"):
     labels = {"wallet": wallet}
-    if not include_in_wealth:
-        labels["include_in_wealth"] = "false"
-    return es.Stream(uuid.uuid4(), type, subtype, name, "Bank", active, 0, {}, labels)
+    return es.Stream(uuid.uuid4(), type, subtype, name, "Bank", True, 0, {}, labels)
 
 
 def _events(stream, *entries):

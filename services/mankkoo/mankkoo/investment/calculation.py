@@ -126,7 +126,7 @@ class Position:
         return _number(self.event.data.get("balance"))
 
     @property
-    def balance(self) -> Decimal | None:
+    def listed_value(self) -> Decimal | None:
         """What a transaction list shows: Current value of an investment, else the saved balance."""
         if self.stream_type in _INVESTMENT_STREAM_TYPES:
             return self.current_value

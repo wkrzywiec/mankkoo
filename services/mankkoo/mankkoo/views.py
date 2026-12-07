@@ -136,7 +136,7 @@ def __total_dropping_repeats(
         (s.current.current_value, s.subtype)
         for s in __with_events(investments, "investment")
     }
-    buckets.add((__round(__sum(s.current.current_value for s in stocks)), "stocks"))
+    buckets.add((__sum(s.current.current_value for s in stocks), "stocks"))
     return __sum(total for total, _ in buckets)
 
 
@@ -338,11 +338,9 @@ def __load_current_total_savings_distribution(
     rows.append(
         (
             "Stocks & ETFs",
-            __round(
-                __sum(
-                    s.current.current_value
-                    for s in __with_events(investments, "stocks", active_only=False)
-                )
+            __sum(
+                s.current.current_value
+                for s in __with_events(investments, "stocks", active_only=False)
             ),
         )
     )

@@ -202,7 +202,7 @@ def load_investment_transactions(investment_id: str) -> list[dict]:
             "unitsCount": __as_float(position.quantity),
             "pricePerUnit": __as_float(position.unit_price),
             "totalValue": __as_float(position.money),
-            "balance": __as_float(position.balance),
+            "balance": __as_float(position.listed_value),
             "comment": row[3],
         }
         for row, position in zip(rows, positions)
