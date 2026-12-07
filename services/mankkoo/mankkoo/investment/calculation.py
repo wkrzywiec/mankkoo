@@ -14,6 +14,7 @@ affects only the figures that depend on it.
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum, auto
+from functools import cached_property
 from itertools import islice
 from typing import Any, Iterable, Protocol, Sequence
 
@@ -109,9 +110,11 @@ class Position:
                 deposited -= _money(event)
         return deposited
 
-    @property
+    # cached: the day by day history asks for the same position again and again
+    @cached_property
     def current_value(self) -> Decimal:
-        return _holding(self.__events_so_far())[1]
+        """In whole grosze, so that totals add up the values that lists show."""
+        return _to_grosze(_holding(self.__events_so_far())[1])
 
     @property
     def profit(self) -> Decimal:
@@ -119,8 +122,15 @@ class Position:
 
     @property
     def saved_value(self) -> Decimal | None:
-        """The value saved with the event, if it has one. Shown by totals and lists until #113."""
+        """The value saved with the event, if it has one."""
         return _number(self.event.data.get("balance"))
+
+    @property
+    def listed_value(self) -> Decimal | None:
+        """What a transaction list shows: Current value of an investment, else the saved balance."""
+        if self.stream_type in _INVESTMENT_STREAM_TYPES:
+            return self.current_value
+        return self.saved_value
 
     @property
     def quantity(self) -> Decimal | None:
@@ -216,7 +226,7 @@ def record(
         value_after = _value_after(
             value, units_held, NewEvent(event_types[action], data)
         )
-        data["balance"] = float(value_after.quantize(Decimal("0.01"), ROUND_HALF_UP))
+        data["balance"] = float(_to_grosze(value_after))
     elif action == "price_update":
         if total_value is None:
             return Refusal("Missing required fields for price update event")
@@ -237,6 +247,10 @@ def record(
     return NewEvent(
         event_types[action], {**data, "currency": "PLN", "comment": comment}
     )
+
+
+def _to_grosze(money: Decimal) -> Decimal:
+    return money.quantize(Decimal("0.01"), ROUND_HALF_UP)
 
 
 def _kind(event: RecordedEvent) -> _Kind:

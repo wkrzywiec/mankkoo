@@ -74,7 +74,10 @@ class InvestmentStreamResponse(Schema):
 def get_all_investments(query_data):
     active = query_data.get("active")
     wallet = query_data.get("wallet")
-    return investment_db.load_investments(active=active, wallet=wallet)
+    try:
+        return investment_db.load_investments(active=active, wallet=wallet)
+    except calculation.UnknownEventType as error:
+        abort(422, message=str(error))
 
 
 class InvestmentTransaction(Schema):
