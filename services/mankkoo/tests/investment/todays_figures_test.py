@@ -1,8 +1,7 @@
 """Investment figures as the views, endpoints and the form show them.
 
 Written to pin them before the calculations moved into one module (#111). Some are still
-wrong on purpose: totals, distributions and lists show the saved value until #113, and
-equal rows are counted once until #121.
+wrong on purpose: equal rows are counted once until #121.
 """
 
 import uuid
@@ -153,16 +152,16 @@ def test_total_savings_and_distribution(portfolio):
     views.update_views(date(2024, 1, 1))
 
     assert views.load_view(views.main_indicators_key) == {
-        "savings": 6820,
+        "savings": 6620,
         "netWorth": None,
         "lastMonthIncome": 0,
         "lastMonthSpending": None,
     }
     assert views.load_view(views.current_savings_distribution_key) == [
-        {"type": "Checking Accounts", "total": 100, "percentage": 0.0136},
-        {"type": "Savings Accounts", "total": 4000, "percentage": 0.5427},
-        {"type": "Investments", "total": 2300, "percentage": 0.3121},
-        {"type": "Stocks & ETFs", "total": 970, "percentage": 0.1316},
+        {"type": "Checking Accounts", "total": 100, "percentage": 0.0139},
+        {"type": "Savings Accounts", "total": 4000, "percentage": 0.5579},
+        {"type": "Investments", "total": 2100, "percentage": 0.2929},
+        {"type": "Stocks & ETFs", "total": 970, "percentage": 0.1353},
         {"type": "Retirement", "total": None, "percentage": None},
     ]
 
@@ -196,8 +195,8 @@ def test_total_history_and_monthly_income(portfolio):
         "2024-01-20": 8220,
         "2024-02-15": 8720,
         "2024-02-29": 8720,
-        "2024-03-01": 7320,
-        "2024-03-05": 7370,
+        "2024-03-01": 7120,
+        "2024-03-05": 7170,
     }
 
     income = views.load_view(views.monthly_income_key)
@@ -209,16 +208,16 @@ def test_total_history_and_monthly_income(portfolio):
 def test_investment_indicators_and_distributions(portfolio):
     views.update_views(date(2024, 1, 1))
 
-    assert views.load_view(views.investment_indicators_key)["totalInvestments"] == 6650
+    assert views.load_view(views.investment_indicators_key)["totalInvestments"] == 6450
     assert views.load_view(views.investment_types_distribution_key) == [
-        {"type": "Savings Accounts", "total": 4000, "percentage": 0.5556},
-        {"type": "Gold", "total": 1200, "percentage": 0.1667},
-        {"type": "Treasury Bonds", "total": 1100, "percentage": 0.1528},
-        {"type": "Etf", "total": 900, "percentage": 0.125},
+        {"type": "Savings Accounts", "total": 4000, "percentage": 0.5714},
+        {"type": "Treasury Bonds", "total": 1100, "percentage": 0.1571},
+        {"type": "Gold", "total": 1000, "percentage": 0.1429},
+        {"type": "Etf", "total": 900, "percentage": 0.1286},
     ]
     assert views.load_view(views.investment_wallets_distribution_key) == [
-        {"wallet": "Personal", "total": 5750, "percentage": 0.7667},
-        {"wallet": "IKE", "total": 1750, "percentage": 0.2333},
+        {"wallet": "Personal", "total": 5550, "percentage": 0.7603},
+        {"wallet": "IKE", "total": 1750, "percentage": 0.2397},
     ]
     assert views.load_view(views.investment_types_distribution_per_wallet_key) == [
         {"wallet": "IKE", "type": "Etf", "total": 1200, "percentage": 0.6857},
@@ -227,14 +226,14 @@ def test_investment_indicators_and_distributions(portfolio):
             "wallet": "Personal",
             "type": "Savings Accounts",
             "total": 4000,
-            "percentage": 0.6957,
+            "percentage": 0.7207,
         },
-        {"wallet": "Personal", "type": "Gold", "total": 1200, "percentage": 0.2087},
+        {"wallet": "Personal", "type": "Gold", "total": 1000, "percentage": 0.1802},
         {
             "wallet": "Personal",
             "type": "Treasury Bonds",
             "total": 550,
-            "percentage": 0.0957,
+            "percentage": 0.0991,
         },
     ]
 
@@ -310,7 +309,7 @@ def test_investment_list(portfolio, test_client):
 
     assert [i["balance"] for i in investments] == [
         4000,
-        1200,
+        1000,
         900,
         550,
         550,
@@ -320,7 +319,7 @@ def test_investment_list(portfolio, test_client):
     ]
     assert {i["name"]: i["balance"] for i in investments} == {
         "Savings": 4000,
-        "Gold": 1200,
+        "Gold": 1000,
         "ETF": 900,
         "Bonds": 550,
         "Twin bonds": 550,

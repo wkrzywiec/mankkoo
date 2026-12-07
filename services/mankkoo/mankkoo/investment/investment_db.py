@@ -144,18 +144,19 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
     {where_clause};
     """
 
-    saved_values = {
-        stream.id: stream.current.saved_value
-        for stream in load_investment_streams()
-        if stream.events
-    }
+    with_events = {s.id: s for s in load_investment_streams() if s.events}
 
     result = []
     with db.get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(query)
             for row in cur.fetchall():
-                balance = row[4] if row[2] == "account" else saved_values.get(row[0])
+                if row[2] == "account":
+                    balance = row[4]
+                else:
+                    # calculated only for listed streams, so others cannot fail the list
+                    stream = with_events.get(row[0])
+                    balance = stream.current.current_value if stream else None
                 result.append(
                     {
                         "id": str(row[0]),
@@ -201,7 +202,7 @@ def load_investment_transactions(investment_id: str) -> list[dict]:
             "unitsCount": __as_float(position.quantity),
             "pricePerUnit": __as_float(position.unit_price),
             "totalValue": __as_float(position.money),
-            "balance": __as_float(position.saved_value),
+            "balance": __as_float(position.balance),
             "comment": row[3],
         }
         for row, position in zip(rows, positions)
