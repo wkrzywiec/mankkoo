@@ -181,7 +181,7 @@ def get_connection():
     username = os.getenv("DB_USERNAME", "postgres")
     password = os.getenv("DB_PASSWORD", "postgres")
     log.info(
-        f"Getting connection to db: postgresql://{host}:{port}/{database}?user={username}&password={password}..."
+        f"Getting connection to db: postgresql://{host}:{port}/{database}?user={username}..."
     )
 
     conn = psycopg2.connect(
