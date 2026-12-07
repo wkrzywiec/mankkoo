@@ -1,9 +1,14 @@
 import json
+from calendar import monthrange
+from collections import defaultdict
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Callable, Hashable, Iterable
 
 import mankkoo.database as db
 from mankkoo.base_logger import log
+from mankkoo.investment import investment_db
+from mankkoo.investment.investment_db import InvestmentStream
 
 main_indicators_key = "main-indicators"
 current_savings_distribution_key = "current-savings-distribution"
@@ -55,25 +60,117 @@ def load_view(view_name):
 
 def update_views(oldest_occured_event_date: date):
     log.info(f"Updating views... (input: {oldest_occured_event_date})")
-    __main_indicators()
-    __current_total_savings_distribution()
-    __total_history_per_day(oldest_occured_event_date)
-    __investment_indicators()
-    __investment_types_distribution()
-    __investment_wallets_distribution()
-    __investment_types_distribution_per_wallet()
-    __monthly_income()
-    __investment_deposited_vs_value()
-    __investment_deposited_vs_value_per_wallet()
-    __investment_deposited_vs_value_history()
-    __investment_deposited_vs_value_history_per_wallet()
-    __investment_deposited_vs_value_history_by_type_per_wallet()
+    investments = investment_db.load_investment_streams()
+    __main_indicators(investments)
+    __current_total_savings_distribution(investments)
+    __total_history_per_day(oldest_occured_event_date, investments)
+    __investment_indicators(investments)
+    __investment_types_distribution(investments)
+    __investment_wallets_distribution(investments)
+    __investment_types_distribution_per_wallet(investments)
+    __monthly_income(investments)
+    __investment_deposited_vs_value(investments)
+    __investment_deposited_vs_value_per_wallet(investments)
+    __investment_deposited_vs_value_history(investments)
+    __investment_deposited_vs_value_history_per_wallet(investments)
+    __investment_deposited_vs_value_history_by_type_per_wallet(investments)
 
 
-def __main_indicators() -> None:
+def __with_events(
+    investments: list[InvestmentStream],
+    stream_type: str | None = None,
+    active_only: bool = True,
+    wealth_only: bool = True,
+) -> list[InvestmentStream]:
+    """Investment streams that have at least one event and pass the filters."""
+    return [
+        s
+        for s in investments
+        if s.events
+        and (stream_type is None or s.type == stream_type)
+        and (s.active or not active_only)
+        and (s.in_wealth or not wealth_only)
+    ]
+
+
+# The helpers below treat a missing value the way SQL treats NULL
+
+
+def __sum(values: Iterable[Decimal | None]) -> Decimal | None:
+    present = [v for v in values if v is not None]
+    return sum(present, Decimal(0)) if present else None
+
+
+def __round(value: Decimal | None, places: int = 2) -> Decimal | None:
+    return (
+        None
+        if value is None
+        else value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    )
+
+
+def __share(total: Decimal | None, whole: Decimal | None) -> Decimal | None:
+    return None if total is None or not whole else __round(total / whole, 4)
+
+
+def __largest_first(total: Decimal | None) -> tuple:
+    return (0, 0) if total is None else (1, -total)
+
+
+def __totals_by(
+    streams: list[InvestmentStream], key: Callable[[InvestmentStream], Hashable]
+) -> list[tuple]:
+    values = defaultdict(list)
+    for stream in streams:
+        values[key(stream)].append(stream.current.current_value)
+    return [(group, __sum(group_values)) for group, group_values in values.items()]
+
+
+def __total_dropping_repeats(
+    rows: list[tuple], investments: list[InvestmentStream], active_stocks_only: bool
+) -> Decimal | None:
+    """Adds investments and stocks to (total, type) rows. Equal rows count once, which is wrong (#121)."""
+    stocks = __with_events(investments, "stocks", active_only=active_stocks_only)
+    buckets = set(rows)
+    buckets |= {
+        (s.current.current_value, s.subtype)
+        for s in __with_events(investments, "investment")
+    }
+    buckets.add((__round(__sum(s.current.current_value for s in stocks)), "stocks"))
+    return __sum(total for total, _ in buckets)
+
+
+def __load_savings_balances(wealth_only: bool) -> list[tuple]:
+    """(wallet, balance) of active savings accounts."""
+    wealth_filter = (
+        "AND (s.labels->>'include_in_wealth' IS NULL OR s.labels->>'include_in_wealth' = 'true')"
+        if wealth_only
+        else ""
+    )
+    query = f"""
+    SELECT s.labels->>'wallet', SUM((e.data->>'balance')::numeric)
+    FROM events e
+    JOIN streams s ON e.stream_id = s.id AND e.version = s.version
+    WHERE s.type = 'account'
+      AND s.subtype = 'savings'
+      AND s.active = true
+      {wealth_filter}
+    GROUP BY 1;
+    """
+    return __fetch_all(query)
+
+
+def __fetch_all(query: str) -> list[tuple]:
+    with db.get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query)
+            return cur.fetchall()
+
+
+def __main_indicators(investments: list[InvestmentStream]) -> None:
     log.info(f"Updating '{main_indicators_key}' view...")
-    current_total_savings = __load_current_total_savings()
-    monthly_income_data = __load_monthly_income()
+    current_total_savings = __load_current_total_savings(investments)
+    monthly_income_data = __load_monthly_income(investments)
     last_month_income = (
         monthly_income_data["total"][-1] if monthly_income_data["total"] else None
     )
@@ -88,7 +185,7 @@ def __main_indicators() -> None:
     log.info(f"The '{main_indicators_key}' view was updated")
 
 
-def __load_current_total_savings() -> float:
+def __load_current_total_savings(investments: list[InvestmentStream]) -> Decimal | int:
     log.info("Loading current total savings value...")
     query = """
     WITH
@@ -139,84 +236,32 @@ def __load_current_total_savings() -> float:
             events e
         JOIN
             retirement_latest_version l ON e.stream_id = l.id AND l.version = e.version
-    ),
-
-    investment_latest_version AS (
-        SELECT
-            id,
-            version, name,
-            subtype
-        FROM
-            streams
-        WHERE
-            type = 'investment'
-        AND
-            active = true
-        AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-
-    investment_balance AS (
-        SELECT
-            (data->>'balance')::numeric AS total,
-            l.subtype
-        FROM events e
-        JOIN investment_latest_version l ON e.stream_id = l.id AND l.version = e.version
-    ),
-
-
-    stocks_latest_version AS (
-        SELECT id, version
-        FROM streams
-        WHERE type = 'stocks'
-        AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-
-    stocks_balance AS (
-        SELECT
-            ROUND(SUM((data->>'balance')::numeric), 2) AS total,
-            'stocks' AS type
-        FROM
-            events e
-        JOIN
-            stocks_latest_version l ON e.stream_id = l.id AND l.version = e.version
-    ),
-
-    all_buckets AS (
-        SELECT *
-        FROM accounts_balance
-            UNION
-        SELECT *
-        FROM retirement_balance
-            UNION
-        SELECT *
-        FROM investment_balance
-            UNION
-        SELECT *
-        FROM stocks_balance
     )
 
-    SELECT SUM(total)
-    FROM all_buckets;
+    SELECT total, type FROM accounts_balance
+        UNION
+    SELECT total, type FROM retirement_balance;
     """
 
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            (result,) = cur.fetchone()
+    result = __total_dropping_repeats(
+        __fetch_all(query), investments, active_stocks_only=False
+    )
     if result is None:
         log.warning("Total savings calculation returned None, defaulting to 0")
     return 0 if result is None else result
 
 
-def __current_total_savings_distribution():
+def __current_total_savings_distribution(investments: list[InvestmentStream]):
     log.info(f"Updating '{current_savings_distribution_key}' view...")
-    view_content = __load_current_total_savings_distribution()
+    view_content = __load_current_total_savings_distribution(investments)
 
     __store_view(current_savings_distribution_key, view_content)
     log.info(f"The '{current_savings_distribution_key}' view was updated")
 
 
-def __load_current_total_savings_distribution() -> list[dict]:
+def __load_current_total_savings_distribution(
+    investments: list[InvestmentStream],
+) -> list[dict]:
     log.info("Loading current savings distribution by type...")
     query = """
     WITH
@@ -272,97 +317,71 @@ def __load_current_total_savings_distribution() -> list[dict]:
             events e
         JOIN
             retirement_latest_version l ON e.stream_id = l.id AND l.version = e.version
-    ),
-
-    investment_latest_version AS (
-        SELECT
-            id,
-            version, name,
-            subtype
-        FROM
-            streams
-        WHERE
-            type = 'investment'
-        AND
-            active = true
-        AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-
-    investment_balance AS (
-        SELECT
-            SUM((data->>'balance')::numeric) AS total,
-            'Investments' AS type
-        FROM events e
-        JOIN investment_latest_version l ON e.stream_id = l.id AND l.version = e.version
-    ),
-
-
-    stocks_latest_version AS (
-        SELECT id, version
-        FROM streams
-        WHERE type = 'stocks'
-        AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-
-    stocks_balance AS (
-        SELECT
-            ROUND(SUM((data->>'balance')::numeric), 2) AS total,
-            'Stocks & ETFs' AS type
-        FROM
-            events e
-        JOIN
-            stocks_latest_version l ON e.stream_id = l.id AND l.version = e.version
-    ),
-
-    all_buckets AS (
-        SELECT *
-        FROM accounts_balance
-            UNION
-        SELECT *
-        FROM retirement_balance
-            UNION
-        SELECT *
-        FROM investment_balance
-            UNION
-        SELECT *
-        FROM stocks_balance
     )
 
-    SELECT
-        type,
-        total,
-        round(
-            total
-            /
-            NULLIF((SELECT SUM(total) FROM all_buckets), 0)
-            , 4) as percentage
-    FROM all_buckets
-    ORDER BY
-        array_position(ARRAY['Checking Accounts', 'Savings Accounts', 'Investments', 'Stocks & ETFs', 'Retirement'], type);
+    SELECT type, total FROM accounts_balance
+        UNION
+    SELECT type, total FROM retirement_balance;
     """
 
-    result = []
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
+    rows = __fetch_all(query)
+    # stocks include inactive streams here, unlike investments
+    rows.append(
+        (
+            "Investments",
+            __sum(
+                s.current.current_value
+                for s in __with_events(investments, "investment")
+            ),
+        )
+    )
+    rows.append(
+        (
+            "Stocks & ETFs",
+            __round(
+                __sum(
+                    s.current.current_value
+                    for s in __with_events(investments, "stocks", active_only=False)
+                )
+            ),
+        )
+    )
 
-            for row in rows:
-                savings = {"type": row[0], "total": row[1], "percentage": row[2]}
-                result.append(savings)
-    return result
+    order = [
+        "Checking Accounts",
+        "Savings Accounts",
+        "Investments",
+        "Stocks & ETFs",
+        "Retirement",
+    ]
+    rows.sort(key=lambda row: order.index(row[0]) if row[0] in order else len(order))
+    whole = __sum(total for _, total in rows)
+    return [
+        {"type": type, "total": total, "percentage": __share(total, whole)}
+        for type, total in rows
+    ]
 
 
-def __total_history_per_day(oldest_occured_event_date: date):
+def __total_history_per_day(
+    oldest_occured_event_date: date, investments: list[InvestmentStream]
+):
     log.info(f"Updating '{total_history_per_day_key}' view...")
-    view_content = __load_total_history_per_day(oldest_occured_event_date)
+    view_content = __load_total_history_per_day(oldest_occured_event_date, investments)
 
     __store_view(total_history_per_day_key, view_content)
     log.info(f"The '{total_history_per_day_key}' view was updated")
 
 
-def __load_total_history_per_day(oldest_occured_event_date: date) -> dict[str, list]:
+def __value_on(streams: list[InvestmentStream], day: date) -> Decimal:
+    positions = (s.position_on(day) for s in streams)
+    return sum((p.current_value or Decimal(0) for p in positions if p), Decimal(0))
+
+
+def __load_total_history_per_day(
+    oldest_occured_event_date: date, investments: list[InvestmentStream]
+) -> dict[str, list]:
     log.info("Loading total history per day starting from oldest occured event date...")
+    # balances of all streams but investments, which are added below
     query = """
     WITH date_range AS (
     SELECT
@@ -380,33 +399,30 @@ def __load_total_history_per_day(oldest_occured_event_date: date) -> dict[str, l
     FROM date_range
     ),
 
-    all_day_and_accounts AS (
-    SELECT
-        date_series.occured_at,
-        stream_ids.id AS stream_id
-    FROM
-        date_series
-    CROSS JOIN (SELECT id FROM streams WHERE labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true') stream_ids
-    ORDER BY
-        stream_ids.id, date_series.occured_at
+    other_streams AS (
+    SELECT id FROM streams
+    WHERE type NOT IN ('investment', 'stocks')
+      AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
     ),
 
     all_account_balances_per_day AS (
-    SELECT al.occured_at, al.stream_id,
+    SELECT d.occured_at, s.id AS stream_id,
        COALESCE((
             SELECT events.data ->> 'balance'
             FROM events
-            WHERE events.stream_id = al.stream_id
-              AND events.occured_at <= al.occured_at
+            WHERE events.stream_id = s.id
+              AND events.occured_at <= d.occured_at
             ORDER BY events.version DESC
             LIMIT 1
         )::numeric, 0) AS balance
-    FROM all_day_and_accounts al
+    FROM date_series d
+    LEFT JOIN other_streams s ON true
     )
 
      SELECT
         occured_at,
-        SUM(balance) as balance
+        SUM(balance) as balance,
+        COUNT(stream_id) as streams
     FROM
         all_account_balances_per_day
     GROUP BY
@@ -415,25 +431,24 @@ def __load_total_history_per_day(oldest_occured_event_date: date) -> dict[str, l
         occured_at DESC;
     """
 
-    result = {"date": [], "total": []}
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
-
-            for row in rows:
-                result["date"].append(row[0].strftime("%Y-%m-%d"))
-                result["total"].append(row[1])
+    wealth_investments = [s for s in investments if s.in_wealth]
+    result: dict[str, list] = {"date": [], "total": []}
+    for day, balance, other_stream_count in __fetch_all(query):
+        if other_stream_count or wealth_investments:
+            result["date"].append(day.strftime("%Y-%m-%d"))
+            result["total"].append(balance + __value_on(wealth_investments, day))
     return result
 
 
-def __load_monthly_income() -> dict[str, list]:
+def __load_monthly_income(investments: list[InvestmentStream]) -> dict[str, list]:
     log.info("Loading monthly income (last-day minus first-day balance per month)...")
+    # the change of all streams but investments, which are added below
     query = """
     WITH
-    wealth_streams AS (
+    other_streams AS (
         SELECT id FROM streams
-        WHERE labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true'
+        WHERE type NOT IN ('investment', 'stocks')
+          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
     ),
 
     month_series AS (
@@ -442,140 +457,65 @@ def __load_monthly_income() -> dict[str, list]:
             date_trunc('month', now()) - interval '1 month',
             '1 month'::interval
         )::date AS month_start
-    ),
-
-    first_day_balance AS (
-        SELECT
-            ms.month_start,
-            ws.id AS stream_id,
-            COALESCE((
-                SELECT (e.data->>'balance')::numeric
-                FROM events e
-                WHERE e.stream_id = ws.id
-                  AND e.occured_at <= ms.month_start
-                ORDER BY e.version DESC
-                LIMIT 1
-            ), 0) AS balance
-        FROM month_series ms
-        CROSS JOIN wealth_streams ws
-    ),
-
-    last_day_balance AS (
-        SELECT
-            ms.month_start,
-            ws.id AS stream_id,
-            COALESCE((
-                SELECT (e.data->>'balance')::numeric
-                FROM events e
-                WHERE e.stream_id = ws.id
-                  AND e.occured_at <= (ms.month_start + interval '1 month - 1 day')::date
-                ORDER BY e.version DESC
-                LIMIT 1
-            ), 0) AS balance
-        FROM month_series ms
-        CROSS JOIN wealth_streams ws
     )
 
     SELECT
-        f.month_start,
-        SUM(l.balance - f.balance) AS income
-    FROM first_day_balance f
-    JOIN last_day_balance l ON f.stream_id = l.stream_id AND f.month_start = l.month_start
-    GROUP BY f.month_start
-    ORDER BY f.month_start ASC;
+        ms.month_start,
+        SUM(
+            COALESCE((
+                SELECT (e.data->>'balance')::numeric
+                FROM events e
+                WHERE e.stream_id = s.id
+                  AND e.occured_at <= (ms.month_start + interval '1 month - 1 day')::date
+                ORDER BY e.version DESC
+                LIMIT 1
+            ), 0)
+            -
+            COALESCE((
+                SELECT (e.data->>'balance')::numeric
+                FROM events e
+                WHERE e.stream_id = s.id
+                  AND e.occured_at <= ms.month_start
+                ORDER BY e.version DESC
+                LIMIT 1
+            ), 0)
+        ) AS income,
+        COUNT(s.id) AS streams
+    FROM month_series ms
+    LEFT JOIN other_streams s ON true
+    GROUP BY ms.month_start
+    ORDER BY ms.month_start ASC;
     """
 
+    wealth_investments = [s for s in investments if s.in_wealth]
     result: dict[str, list] = {"date": [], "total": []}
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
-
-            for row in rows:
-                result["date"].append(row[0].strftime("%Y-%m"))
-                result["total"].append(row[1])
+    for month_start, income, other_stream_count in __fetch_all(query):
+        if other_stream_count or wealth_investments:
+            change = __value_on(
+                wealth_investments, __last_day(month_start)
+            ) - __value_on(wealth_investments, month_start)
+            result["date"].append(month_start.strftime("%Y-%m"))
+            result["total"].append(income + change)
     return result
 
 
-def __monthly_income() -> None:
+def __last_day(month_start: date) -> date:
+    return month_start.replace(day=monthrange(month_start.year, month_start.month)[1])
+
+
+def __monthly_income(investments: list[InvestmentStream]) -> None:
     log.info(f"Updating '{monthly_income_key}' view...")
-    view_content = __load_monthly_income()
+    view_content = __load_monthly_income(investments)
     __store_view(monthly_income_key, view_content)
     log.info(f"The '{monthly_income_key}' view was updated")
 
 
-def __investment_indicators() -> None:
+def __investment_indicators(investments: list[InvestmentStream]) -> None:
     log.info(f"Updating '{investment_indicators_key}' view...")
-    log.info("Loading current total savings value...")
-    query = """
-    WITH
-    investment_latest_version AS (
-        SELECT
-            id,
-            version, name,
-            subtype
-        FROM
-            streams
-        WHERE
-            type = 'investment'
-        AND
-            active = true
-        AND
-            (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    investment_balance AS (
-        SELECT
-            (data->>'balance')::numeric AS total,
-            l.subtype
-        FROM events e
-        JOIN investment_latest_version l ON e.stream_id = l.id AND l.version = e.version
-    ),
-    stocks_latest_version AS (
-        SELECT id, version
-        FROM streams
-        WHERE type = 'stocks'
-        AND active = true
-        AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    stocks_balance AS (
-        SELECT
-            ROUND(SUM((data->>'balance')::numeric), 2) AS total,
-            'stocks' AS type
-        FROM
-            events e
-        JOIN
-            stocks_latest_version l ON e.stream_id = l.id AND l.version = e.version
-    ),
-    savings_latest_version AS (
-        SELECT id, version
-        FROM streams
-        WHERE type = 'account'
-          AND (subtype) = 'savings'
-          AND active = true
-          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    savings_balance AS (
-        SELECT
-            SUM((data->>'balance')::numeric) AS total,
-            'savings' AS type
-        FROM events e
-        JOIN savings_latest_version l ON e.stream_id = l.id AND l.version = e.version
-    ),
-    all_buckets AS (
-        SELECT * FROM investment_balance
-            UNION
-        SELECT * FROM stocks_balance
-            UNION
-        SELECT * FROM savings_balance
+    savings = __sum(balance for _, balance in __load_savings_balances(wealth_only=True))
+    result = __total_dropping_repeats(
+        [(savings, "savings")], investments, active_stocks_only=True
     )
-    SELECT SUM(total)
-    FROM all_buckets;
-    """
-
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            (result,) = cur.fetchone()
 
     view_content = {
         "totalInvestments": 0 if result is None else result,
@@ -587,462 +527,218 @@ def __investment_indicators() -> None:
     log.info(f"The '{investment_indicators_key}' view was updated")
 
 
-def __investment_types_distribution():
+def __type_name(subtype: str) -> str:
+    return (
+        subtype if subtype == "Savings Accounts" else subtype.replace("_", " ").title()
+    )
+
+
+def __investment_types_distribution(investments: list[InvestmentStream]):
     log.info(f"Updating '{investment_types_distribution_key}' view...")
-    view_content = __load_investment_types_distribution()
+    view_content = __load_investment_types_distribution(investments)
     __store_view(investment_types_distribution_key, view_content)
     log.info(f"The '{investment_types_distribution_key}' view was updated")
 
 
-def __load_investment_types_distribution() -> list[dict]:
+def __load_investment_types_distribution(
+    investments: list[InvestmentStream],
+) -> list[dict]:
     log.info(
         "Loading investment types distribution by type (including savings accounts)..."
     )
-    query = """
-    WITH investment_streams AS (
-        SELECT id, version, subtype
-        FROM streams
-        WHERE type = 'investment'
-          AND active = true
-          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    investment_balance AS (
-        SELECT
-            SUM((e.data->>'balance')::numeric) AS total,
-            s.subtype
-        FROM events e
-        JOIN investment_streams s ON e.stream_id = s.id AND e.version = s.version
-        GROUP BY s.subtype
-    ),
-    stocks_streams AS (
-        SELECT id, version, subtype
-        FROM streams
-        WHERE type = 'stocks'
-          AND active = true
-          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    stocks_balance AS (
-        SELECT
-            SUM((e.data->>'balance')::numeric) AS total,
-            s.subtype
-        FROM events e
-        JOIN stocks_streams s ON e.stream_id = s.id AND e.version = s.version
-        GROUP BY s.subtype
-    ),
-    savings_streams AS (
-        SELECT id, version, 'Savings Accounts' AS subtype
-        FROM streams
-        WHERE type = 'account'
-          AND (subtype) = 'savings'
-          AND active = true
-          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    savings_balance AS (
-        SELECT
-            SUM((e.data->>'balance')::numeric) AS total,
-            s.subtype
-        FROM events e
-        JOIN savings_streams s ON e.stream_id = s.id AND e.version = s.version
-        GROUP BY s.subtype
-    ),
-    all_types AS (
-        SELECT * FROM investment_balance
-        UNION ALL
-        SELECT * FROM stocks_balance
-        UNION ALL
-        SELECT * FROM savings_balance
-    )
-    SELECT
-        subtype,
-        total,
-        ROUND(total / NULLIF((SELECT SUM(total) FROM all_types), 0), 4) AS percentage
-    FROM all_types
-    ORDER BY total DESC;
-    """
+    # a subtype used by both stream types gets a row for each
+    rows = __totals_by(__with_events(investments, "investment"), lambda s: s.subtype)
+    rows += __totals_by(__with_events(investments, "stocks"), lambda s: s.subtype)
+    savings = __load_savings_balances(wealth_only=True)
+    if savings:
+        rows.append(("Savings Accounts", __sum(balance for _, balance in savings)))
 
-    result = []
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
-            for row in rows:
-                result.append(
-                    {
-                        "type": (
-                            row[0].replace("_", " ").title()
-                            if row[0] != "Savings Accounts"
-                            else row[0]
-                        ),
-                        "total": row[1],
-                        "percentage": row[2],
-                    }
-                )
-    return result
+    whole = __sum(total for _, total in rows)
+    rows.sort(key=lambda row: __largest_first(row[1]))
+    return [
+        {
+            "type": __type_name(subtype),
+            "total": total,
+            "percentage": __share(total, whole),
+        }
+        for subtype, total in rows
+    ]
 
 
-def __investment_wallets_distribution():
+def __investment_wallets_distribution(investments: list[InvestmentStream]):
     log.info(f"Updating '{investment_wallets_distribution_key}' view...")
-    view_content = __load_investment_wallets_distribution()
+    view_content = __load_investment_wallets_distribution(investments)
     __store_view(investment_wallets_distribution_key, view_content)
     log.info(f"The '{investment_wallets_distribution_key}' view was updated")
 
 
-def __load_investment_wallets_distribution() -> list[dict]:
+def __load_investment_wallets_distribution(
+    investments: list[InvestmentStream],
+) -> list[dict]:
     log.info(
         "Loading investment distribution by wallet (including savings accounts, merged by wallet)..."
     )
-    query = """
-    WITH investment_streams AS (
-        SELECT id, version, labels ->> 'wallet' AS wallet
-        FROM streams
-        WHERE type = 'investment'
-          AND active = true
-    ),
-    investment_balance AS (
-        SELECT
-            SUM((e.data->>'balance')::numeric) AS total,
-            s.wallet
-        FROM events e
-        JOIN investment_streams s ON e.stream_id = s.id AND e.version = s.version
-        GROUP BY s.wallet
-    ),
-    stocks_streams AS (
-        SELECT id, version, labels ->> 'wallet' AS wallet
-        FROM streams
-        WHERE type = 'stocks'
-          AND active = true
-    ),
-    stocks_balance AS (
-        SELECT
-            SUM((e.data->>'balance')::numeric) AS total,
-            s.wallet
-        FROM events e
-        JOIN stocks_streams s ON e.stream_id = s.id AND e.version = s.version
-        GROUP BY s.wallet
-    ),
-    savings_streams AS (
-        SELECT id, version, labels ->> 'wallet' AS wallet
-        FROM streams
-        WHERE type = 'account'
-          AND (subtype) = 'savings'
-          AND active = true
-    ),
-    savings_balance AS (
-        SELECT
-            SUM((e.data->>'balance')::numeric) AS total,
-            s.wallet
-        FROM events e
-        JOIN savings_streams s ON e.stream_id = s.id AND e.version = s.version
-        GROUP BY s.wallet
-    ),
-    all_wallets_raw AS (
-        SELECT wallet, total FROM investment_balance
-        UNION ALL
-        SELECT wallet, total FROM stocks_balance
-        UNION ALL
-        SELECT wallet, total FROM savings_balance
-    ),
-    all_wallets AS (
-        SELECT wallet, SUM(total) AS total
-        FROM all_wallets_raw
-        GROUP BY wallet
+    per_source = __totals_by(
+        __with_events(investments, wealth_only=False), lambda s: s.wallet
     )
-    SELECT
-        wallet,
-        total,
-        ROUND(total / NULLIF((SELECT SUM(total) FROM all_wallets), 0), 4) AS percentage
-    FROM all_wallets
-    ORDER BY total DESC;
-    """
+    per_source += __load_savings_balances(wealth_only=False)
 
-    result = []
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
-            for row in rows:
-                result.append({"wallet": row[0], "total": row[1], "percentage": row[2]})
-    return result
+    totals = defaultdict(list)
+    for wallet, total in per_source:
+        totals[wallet].append(total)
+    rows = [(wallet, __sum(values)) for wallet, values in totals.items()]
+
+    whole = __sum(total for _, total in rows)
+    rows.sort(key=lambda row: __largest_first(row[1]))
+    return [
+        {"wallet": wallet, "total": total, "percentage": __share(total, whole)}
+        for wallet, total in rows
+    ]
 
 
-def __investment_types_distribution_per_wallet():
+def __investment_types_distribution_per_wallet(investments: list[InvestmentStream]):
     log.info("Updating 'investment-types-distribution-per-wallet' view...")
-    view_content = __load_investment_types_distribution_per_wallet()
+    view_content = __load_investment_types_distribution_per_wallet(investments)
     __store_view("investment-types-distribution-per-wallet", view_content)
     log.info("The 'investment-types-distribution-per-wallet' view was updated")
 
 
-def __load_investment_types_distribution_per_wallet() -> list[dict]:
+def __load_investment_types_distribution_per_wallet(
+    investments: list[InvestmentStream],
+) -> list[dict]:
     log.info(
         "Loading investment type distribution per wallet (including savings accounts)..."
     )
-    query = """
-    WITH investment_streams AS (
-        SELECT id, version, labels ->> 'wallet' AS wallet, subtype
-        FROM streams
-        WHERE type = 'investment' AND active = true
-    ),
-    investment_balance AS (
-        SELECT
-            SUM((e.data->>'balance')::numeric) AS total,
-            s.wallet,
-            s.subtype
-        FROM events e
-        JOIN investment_streams s ON e.stream_id = s.id AND e.version = s.version
-        GROUP BY s.wallet, s.subtype
-    ),
-    stocks_streams AS (
-        SELECT id, version, labels ->> 'wallet' AS wallet, subtype
-        FROM streams
-        WHERE type = 'stocks' AND active = true
-    ),
-    stocks_balance AS (
-        SELECT
-            SUM((e.data->>'balance')::numeric) AS total,
-            s.wallet,
-            s.subtype
-        FROM events e
-        JOIN stocks_streams s ON e.stream_id = s.id AND e.version = s.version
-        GROUP BY s.wallet, s.subtype
-    ),
-    savings_streams AS (
-        SELECT id, version, labels ->> 'wallet' AS wallet, 'Savings Accounts' AS subtype
-        FROM streams
-        WHERE type = 'account' AND (subtype) = 'savings' AND active = true
-    ),
-    savings_balance AS (
-        SELECT
-            SUM((e.data->>'balance')::numeric) AS total,
-            s.wallet,
-            s.subtype
-        FROM events e
-        JOIN savings_streams s ON e.stream_id = s.id AND e.version = s.version
-        GROUP BY s.wallet, s.subtype
-    ),
-    all_types AS (
-        SELECT * FROM investment_balance
-        UNION ALL
-        SELECT * FROM stocks_balance
-        UNION ALL
-        SELECT * FROM savings_balance
-    ),
-    wallet_totals AS (
-        SELECT wallet, SUM(total) AS wallet_total
-        FROM all_types
-        GROUP BY wallet
-    )
-    SELECT
-        a.wallet,
-        a.subtype,
-        a.total,
-        ROUND(a.total / NULLIF(w.wallet_total, 0), 4) AS percentage
-    FROM all_types a
-    JOIN wallet_totals w ON a.wallet = w.wallet
-    ORDER BY a.wallet, a.total DESC;
-    """
-    result = []
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
-            for row in rows:
-                result.append(
-                    {
-                        "wallet": row[0],
-                        "type": (
-                            row[1].replace("_", " ").title()
-                            if row[1] != "Savings Accounts"
-                            else row[1]
-                        ),
-                        "total": row[2],
-                        "percentage": row[3],
-                    }
-                )
-    return result
+    rows = []
+    for stream_type in ["investment", "stocks"]:
+        streams = __with_events(investments, stream_type, wealth_only=False)
+        rows += [
+            (wallet, subtype, total)
+            for (wallet, subtype), total in __totals_by(
+                streams, lambda s: (s.wallet, s.subtype)
+            )
+        ]
+    rows += [
+        (wallet, "Savings Accounts", total)
+        for wallet, total in __load_savings_balances(wealth_only=False)
+    ]
+    rows = [row for row in rows if row[0] is not None]
+
+    wallet_totals = {
+        wallet: __sum(t for w, _, t in rows if w == wallet) for wallet, _, _ in rows
+    }
+    # wallets are ordered by the database, whose collation differs from Python's
+    wallet_order = [
+        wallet
+        for (wallet,) in __fetch_all(
+            "SELECT DISTINCT labels->>'wallet' FROM streams ORDER BY 1;"
+        )
+    ]
+    rows.sort(key=lambda row: (wallet_order.index(row[0]), __largest_first(row[2])))
+    return [
+        {
+            "wallet": wallet,
+            "type": __type_name(subtype),
+            "total": total,
+            "percentage": __share(total, wallet_totals[wallet]),
+        }
+        for wallet, subtype, total in rows
+    ]
 
 
-def __load_investment_deposited_vs_value() -> list[dict]:
+def __deposited_and_value_by(
+    investments: list[InvestmentStream], key: Callable[[InvestmentStream], Hashable]
+) -> list[tuple]:
+    """(group, deposited, value) of investments in wealth, largest value first."""
+    groups = defaultdict(list)
+    for stream in __with_events(investments):
+        groups[key(stream)].append(stream.current)
+    rows = [
+        (
+            group,
+            __round(__sum(p.deposited for p in positions)),
+            __round(__sum(p.current_value for p in positions)),
+        )
+        for group, positions in groups.items()
+    ]
+    return sorted(rows, key=lambda row: __largest_first(row[2]))
+
+
+def __load_investment_deposited_vs_value(
+    investments: list[InvestmentStream],
+) -> list[dict]:
     log.info("Loading investment deposited vs value by type...")
-    query = """
-    WITH wealth_streams AS (
-        SELECT id, subtype
-        FROM streams
-        WHERE type IN ('investment', 'stocks')
-          AND active = true
-          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    deposited AS (
-        SELECT
-            s.id,
-            s.subtype,
-            COALESCE(SUM(CASE WHEN e.type LIKE '%%Bought' OR e.type LIKE '%%Sold' OR e.type LIKE '%%Matured' THEN (e.data->>'totalValue')::numeric ELSE 0 END), 0) AS deposited
-        FROM wealth_streams s
-        JOIN events e ON e.stream_id = s.id
-        GROUP BY s.id, s.subtype
-    ),
-    latest_balance AS (
-        SELECT DISTINCT ON (e.stream_id)
-            e.stream_id,
-            (e.data->>'balance')::numeric AS value
-        FROM events e
-        JOIN wealth_streams s ON s.id = e.stream_id
-        ORDER BY e.stream_id, e.version DESC
-    ),
-    combined AS (
-        SELECT d.subtype, d.deposited, lb.value
-        FROM deposited d
-        JOIN latest_balance lb ON lb.stream_id = d.id
-    )
-    SELECT
-        subtype,
-        ROUND(SUM(deposited), 2) AS total_deposited,
-        ROUND(SUM(value), 2) AS total_value
-    FROM combined
-    GROUP BY subtype
-    ORDER BY total_value DESC;
-    """
-    result = []
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
-            for row in rows:
-                result.append(
-                    {
-                        "type": row[0].replace("_", " ").title(),
-                        "deposited": float(row[1] or 0),
-                        "value": float(row[2] or 0),
-                    }
-                )
-    return result
+    return [
+        {
+            "type": __type_name(subtype),
+            "deposited": float(deposited or 0),
+            "value": float(value or 0),
+        }
+        for subtype, deposited, value in __deposited_and_value_by(
+            investments, lambda s: s.subtype
+        )
+    ]
 
 
-def __investment_deposited_vs_value() -> None:
+def __investment_deposited_vs_value(investments: list[InvestmentStream]) -> None:
     log.info(f"Updating '{investment_deposited_vs_value_key}' view...")
-    view_content = __load_investment_deposited_vs_value()
+    view_content = __load_investment_deposited_vs_value(investments)
     __store_view(investment_deposited_vs_value_key, view_content)
     log.info(f"The '{investment_deposited_vs_value_key}' view was updated")
 
 
-def __load_investment_deposited_vs_value_per_wallet() -> list[dict]:
+def __load_investment_deposited_vs_value_per_wallet(
+    investments: list[InvestmentStream],
+) -> list[dict]:
     log.info("Loading investment deposited vs value by wallet...")
-    query = """
-    WITH wealth_streams AS (
-        SELECT id, labels->>'wallet' AS wallet
-        FROM streams
-        WHERE type IN ('investment', 'stocks')
-          AND active = true
-          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    deposited AS (
-        SELECT
-            s.id,
-            s.wallet,
-            COALESCE(SUM(CASE WHEN e.type LIKE '%%Bought' OR e.type LIKE '%%Sold' OR e.type LIKE '%%Matured' THEN (e.data->>'totalValue')::numeric ELSE 0 END), 0) AS deposited
-        FROM wealth_streams s
-        JOIN events e ON e.stream_id = s.id
-        GROUP BY s.id, s.wallet
-    ),
-    latest_balance AS (
-        SELECT DISTINCT ON (e.stream_id)
-            e.stream_id,
-            (e.data->>'balance')::numeric AS value
-        FROM events e
-        JOIN wealth_streams s ON s.id = e.stream_id
-        ORDER BY e.stream_id, e.version DESC
-    ),
-    combined AS (
-        SELECT d.wallet, d.deposited, lb.value
-        FROM deposited d
-        JOIN latest_balance lb ON lb.stream_id = d.id
-    )
-    SELECT
-        wallet,
-        ROUND(SUM(deposited), 2) AS total_deposited,
-        ROUND(SUM(value), 2) AS total_value
-    FROM combined
-    GROUP BY wallet
-    ORDER BY total_value DESC;
-    """
-    result = []
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
-            for row in rows:
-                result.append(
-                    {
-                        "wallet": row[0],
-                        "deposited": float(row[1] or 0),
-                        "value": float(row[2] or 0),
-                    }
-                )
-    return result
+    return [
+        {
+            "wallet": wallet,
+            "deposited": float(deposited or 0),
+            "value": float(value or 0),
+        }
+        for wallet, deposited, value in __deposited_and_value_by(
+            investments, lambda s: s.wallet
+        )
+    ]
 
 
-def __investment_deposited_vs_value_per_wallet() -> None:
+def __investment_deposited_vs_value_per_wallet(
+    investments: list[InvestmentStream],
+) -> None:
     log.info(f"Updating '{investment_deposited_vs_value_per_wallet_key}' view...")
-    view_content = __load_investment_deposited_vs_value_per_wallet()
+    view_content = __load_investment_deposited_vs_value_per_wallet(investments)
     __store_view(investment_deposited_vs_value_per_wallet_key, view_content)
     log.info(f"The '{investment_deposited_vs_value_per_wallet_key}' view was updated")
 
 
-def __load_investment_deposited_vs_value_history() -> dict:
+def __monthly_deposited_and_value(
+    investments: list[InvestmentStream], key: Callable[[InvestmentStream], tuple]
+) -> list[tuple]:
+    """(month, *group, deposited, value) at the end of every month that has an investment event."""
+    streams = [s for s in investments if s.active and s.in_wealth]
+    months = sorted({event.month for s in streams for event in s.events})
+
+    totals: dict = defaultdict(lambda: [Decimal(0), Decimal(0)])
+    for month in months:
+        for stream in streams:
+            total = totals[(month, *key(stream))]
+            position = stream.position_on(__last_day(month))
+            if position:
+                total[0] += position.deposited
+                total[1] += position.current_value or 0
+
+    return [
+        (*group, __round(deposited), __round(value))
+        for group, (deposited, value) in totals.items()
+    ]
+
+
+def __load_investment_deposited_vs_value_history(
+    investments: list[InvestmentStream],
+) -> dict:
     log.info("Loading investment deposited vs value history by type...")
-    query = """
-    WITH wealth_streams AS (
-        SELECT id, subtype
-        FROM streams
-        WHERE type IN ('investment', 'stocks')
-          AND active = true
-          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    event_months AS (
-        SELECT DISTINCT date_trunc('month', e.occured_at)::date AS month_start
-        FROM events e
-        JOIN wealth_streams s ON s.id = e.stream_id
-    ),
-    month_stream_deposited AS (
-        SELECT
-            em.month_start,
-            s.id AS stream_id,
-            s.subtype,
-            COALESCE(SUM(CASE WHEN e.type LIKE '%%Bought' OR e.type LIKE '%%Sold' OR e.type LIKE '%%Matured' THEN (e.data->>'totalValue')::numeric ELSE 0 END), 0) AS deposited
-        FROM event_months em
-        CROSS JOIN wealth_streams s
-        LEFT JOIN events e ON e.stream_id = s.id
-            AND e.occured_at <= (em.month_start + interval '1 month - 1 day')
-        GROUP BY em.month_start, s.id, s.subtype
-    ),
-    month_stream_value AS (
-        SELECT
-            em.month_start,
-            s.id AS stream_id,
-            COALESCE((
-                SELECT (ev.data->>'balance')::numeric
-                FROM events ev
-                WHERE ev.stream_id = s.id
-                  AND ev.occured_at <= (em.month_start + interval '1 month - 1 day')
-                ORDER BY ev.version DESC
-                LIMIT 1
-            ), 0) AS value
-        FROM event_months em
-        CROSS JOIN wealth_streams s
-    )
-    SELECT
-        d.month_start,
-        d.subtype,
-        ROUND(SUM(d.deposited), 2) AS deposited,
-        ROUND(SUM(v.value), 2) AS value
-    FROM month_stream_deposited d
-    JOIN month_stream_value v ON v.stream_id = d.stream_id AND v.month_start = d.month_start
-    GROUP BY d.month_start, d.subtype
-    ORDER BY d.month_start, d.subtype;
-    """
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
+    rows = __monthly_deposited_and_value(investments, lambda s: (s.subtype,))
 
     all_months = sorted(set(r[0] for r in rows))
     all_subtypes = sorted(set(r[1] for r in rows))
@@ -1078,69 +774,20 @@ def __load_investment_deposited_vs_value_history() -> dict:
     return {"dates": dates, "types": types}
 
 
-def __investment_deposited_vs_value_history() -> None:
+def __investment_deposited_vs_value_history(
+    investments: list[InvestmentStream],
+) -> None:
     log.info(f"Updating '{investment_deposited_vs_value_history_key}' view...")
-    view_content = __load_investment_deposited_vs_value_history()
+    view_content = __load_investment_deposited_vs_value_history(investments)
     __store_view(investment_deposited_vs_value_history_key, view_content)
     log.info(f"The '{investment_deposited_vs_value_history_key}' view was updated")
 
 
-def __load_investment_deposited_vs_value_history_per_wallet() -> dict:
+def __load_investment_deposited_vs_value_history_per_wallet(
+    investments: list[InvestmentStream],
+) -> dict:
     log.info("Loading investment deposited vs value history by wallet...")
-    query = """
-    WITH wealth_streams AS (
-        SELECT id, labels->>'wallet' AS wallet
-        FROM streams
-        WHERE type IN ('investment', 'stocks')
-          AND active = true
-          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    event_months AS (
-        SELECT DISTINCT date_trunc('month', e.occured_at)::date AS month_start
-        FROM events e
-        JOIN wealth_streams s ON s.id = e.stream_id
-    ),
-    month_stream_deposited AS (
-        SELECT
-            em.month_start,
-            s.id AS stream_id,
-            s.wallet,
-            COALESCE(SUM(CASE WHEN e.type LIKE '%%Bought' OR e.type LIKE '%%Sold' OR e.type LIKE '%%Matured' THEN (e.data->>'totalValue')::numeric ELSE 0 END), 0) AS deposited
-        FROM event_months em
-        CROSS JOIN wealth_streams s
-        LEFT JOIN events e ON e.stream_id = s.id
-            AND e.occured_at <= (em.month_start + interval '1 month - 1 day')
-        GROUP BY em.month_start, s.id, s.wallet
-    ),
-    month_stream_value AS (
-        SELECT
-            em.month_start,
-            s.id AS stream_id,
-            COALESCE((
-                SELECT (ev.data->>'balance')::numeric
-                FROM events ev
-                WHERE ev.stream_id = s.id
-                  AND ev.occured_at <= (em.month_start + interval '1 month - 1 day')
-                ORDER BY ev.version DESC
-                LIMIT 1
-            ), 0) AS value
-        FROM event_months em
-        CROSS JOIN wealth_streams s
-    )
-    SELECT
-        d.month_start,
-        d.wallet,
-        ROUND(SUM(d.deposited), 2) AS deposited,
-        ROUND(SUM(v.value), 2) AS value
-    FROM month_stream_deposited d
-    JOIN month_stream_value v ON v.stream_id = d.stream_id AND v.month_start = d.month_start
-    GROUP BY d.month_start, d.wallet
-    ORDER BY d.month_start, d.wallet;
-    """
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
+    rows = __monthly_deposited_and_value(investments, lambda s: (s.wallet,))
 
     all_months = sorted(set(r[0] for r in rows))
     all_wallets = sorted(set(r[1] for r in rows if r[1] is not None))
@@ -1176,75 +823,24 @@ def __load_investment_deposited_vs_value_history_per_wallet() -> dict:
     return {"dates": dates, "wallets": wallets}
 
 
-def __investment_deposited_vs_value_history_per_wallet() -> None:
+def __investment_deposited_vs_value_history_per_wallet(
+    investments: list[InvestmentStream],
+) -> None:
     log.info(
         f"Updating '{investment_deposited_vs_value_history_per_wallet_key}' view..."
     )
-    view_content = __load_investment_deposited_vs_value_history_per_wallet()
+    view_content = __load_investment_deposited_vs_value_history_per_wallet(investments)
     __store_view(investment_deposited_vs_value_history_per_wallet_key, view_content)
     log.info(
         f"The '{investment_deposited_vs_value_history_per_wallet_key}' view was updated"
     )
 
 
-def __load_investment_deposited_vs_value_history_by_type_per_wallet() -> dict:
+def __load_investment_deposited_vs_value_history_by_type_per_wallet(
+    investments: list[InvestmentStream],
+) -> dict:
     log.info("Loading investment deposited vs value history by type per wallet...")
-    query = """
-    WITH wealth_streams AS (
-        SELECT id, subtype, labels->>'wallet' AS wallet
-        FROM streams
-        WHERE type IN ('investment', 'stocks')
-          AND active = true
-          AND (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
-    ),
-    event_months AS (
-        SELECT DISTINCT date_trunc('month', e.occured_at)::date AS month_start
-        FROM events e
-        JOIN wealth_streams s ON s.id = e.stream_id
-    ),
-    month_stream_deposited AS (
-        SELECT
-            em.month_start,
-            s.id AS stream_id,
-            s.subtype,
-            s.wallet,
-            COALESCE(SUM(CASE WHEN e.type LIKE '%%Bought' OR e.type LIKE '%%Sold' OR e.type LIKE '%%Matured' THEN (e.data->>'totalValue')::numeric ELSE 0 END), 0) AS deposited
-        FROM event_months em
-        CROSS JOIN wealth_streams s
-        LEFT JOIN events e ON e.stream_id = s.id
-            AND e.occured_at <= (em.month_start + interval '1 month - 1 day')
-        GROUP BY em.month_start, s.id, s.subtype, s.wallet
-    ),
-    month_stream_value AS (
-        SELECT
-            em.month_start,
-            s.id AS stream_id,
-            COALESCE((
-                SELECT (ev.data->>'balance')::numeric
-                FROM events ev
-                WHERE ev.stream_id = s.id
-                  AND ev.occured_at <= (em.month_start + interval '1 month - 1 day')
-                ORDER BY ev.version DESC
-                LIMIT 1
-            ), 0) AS value
-        FROM event_months em
-        CROSS JOIN wealth_streams s
-    )
-    SELECT
-        d.month_start,
-        d.wallet,
-        d.subtype,
-        ROUND(SUM(d.deposited), 2) AS deposited,
-        ROUND(SUM(v.value), 2) AS value
-    FROM month_stream_deposited d
-    JOIN month_stream_value v ON v.stream_id = d.stream_id AND v.month_start = d.month_start
-    GROUP BY d.month_start, d.wallet, d.subtype
-    ORDER BY d.month_start, d.wallet, d.subtype;
-    """
-    with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            rows = cur.fetchall()
+    rows = __monthly_deposited_and_value(investments, lambda s: (s.wallet, s.subtype))
 
     # rows: (month_start, wallet, subtype, deposited, value)
     all_months = sorted(set(r[0] for r in rows))
@@ -1255,7 +851,9 @@ def __load_investment_deposited_vs_value_history_by_type_per_wallet() -> dict:
     for wallet in all_wallets:
         wallet_rows = [(r[0], r[2], r[3], r[4]) for r in rows if r[1] == wallet]
         subtypes = sorted(set(r[1] for r in wallet_rows))
-        sparse = {(r[0], r[1]): (float(r[2] or 0), float(r[3] or 0)) for r in wallet_rows}
+        sparse = {
+            (r[0], r[1]): (float(r[2] or 0), float(r[3] or 0)) for r in wallet_rows
+        }
 
         types: dict = {}
         for subtype in subtypes:
@@ -1274,8 +872,13 @@ def __load_investment_deposited_vs_value_history_by_type_per_wallet() -> dict:
 
         if types:
             type_keys = list(types.keys())
-            total_dep = [sum(types[k]["deposited"][i] for k in type_keys) for i in range(len(dates))]
-            total_val = [sum(types[k]["value"][i] for k in type_keys) for i in range(len(dates))]
+            total_dep = [
+                sum(types[k]["deposited"][i] for k in type_keys)
+                for i in range(len(dates))
+            ]
+            total_val = [
+                sum(types[k]["value"][i] for k in type_keys) for i in range(len(dates))
+            ]
             types["total"] = {"deposited": total_dep, "value": total_val}
 
         result[wallet] = types
@@ -1283,11 +886,21 @@ def __load_investment_deposited_vs_value_history_by_type_per_wallet() -> dict:
     return {"dates": dates, "wallets": result}
 
 
-def __investment_deposited_vs_value_history_by_type_per_wallet() -> None:
-    log.info(f"Updating '{investment_deposited_vs_value_history_by_type_per_wallet_key}' view...")
-    view_content = __load_investment_deposited_vs_value_history_by_type_per_wallet()
-    __store_view(investment_deposited_vs_value_history_by_type_per_wallet_key, view_content)
-    log.info(f"The '{investment_deposited_vs_value_history_by_type_per_wallet_key}' view was updated")
+def __investment_deposited_vs_value_history_by_type_per_wallet(
+    investments: list[InvestmentStream],
+) -> None:
+    log.info(
+        f"Updating '{investment_deposited_vs_value_history_by_type_per_wallet_key}' view..."
+    )
+    view_content = __load_investment_deposited_vs_value_history_by_type_per_wallet(
+        investments
+    )
+    __store_view(
+        investment_deposited_vs_value_history_by_type_per_wallet_key, view_content
+    )
+    log.info(
+        f"The '{investment_deposited_vs_value_history_by_type_per_wallet_key}' view was updated"
+    )
 
 
 class JSONEncoder(json.JSONEncoder):

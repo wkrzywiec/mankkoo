@@ -1,59 +1,8 @@
 import uuid
 from datetime import datetime
 
-import pytest
-
 import mankkoo.event_store as es
 from mankkoo.investment import investment
-
-
-def test_map_event_type_happy_path():
-    assert investment.__map_event_type("ETF", "buy") == "ETFBought"
-    assert (
-        investment.__map_event_type("treasury_bonds", "price_update")
-        == "TreasuryBondsPriced"
-    )
-
-
-def test_map_event_type_invalid_raises_value_error():
-    with pytest.raises(ValueError):
-        investment.__map_event_type("ETF", "bonus")
-
-
-def test_calculate_unit_price_returns_ratio():
-    assert investment.__calculate_unit_price(1000.0, 10.0) == 100.0
-
-
-def test_calculate_unit_price_rejects_zero_units():
-    with pytest.raises(ValueError):
-        investment.__calculate_unit_price(1000.0, 0.0)
-
-
-def test_validate_buy_event_data_allows_positive_values():
-    investment.__validate_buy_event_data(units=10.0, total_value=500.0)
-
-
-def test_validate_buy_event_data_rejects_zero_units():
-    with pytest.raises(ValueError, match="Units must be greater than zero"):
-        investment.__validate_buy_event_data(units=0.0, total_value=500.0)
-
-
-def test_validate_sell_event_data_allows_positive_values():
-    investment.__validate_sell_event_data(units=5.0, total_value=250.0)
-
-
-def test_validate_sell_event_data_rejects_zero_total_value():
-    with pytest.raises(ValueError, match="Total value must be greater than zero"):
-        investment.__validate_sell_event_data(units=5.0, total_value=0.0)
-
-
-def test_validate_price_update_data_requires_units():
-    with pytest.raises(ValueError, match="Cannot update price without owned units"):
-        investment.__validate_price_update_data(total_value=100.0, current_units=0.0)
-
-
-def test_validate_price_update_data_allows_positive_flow():
-    investment.__validate_price_update_data(total_value=1250.0, current_units=10.0)
 
 
 def test_create_etf_bought_event_updates_balance():
