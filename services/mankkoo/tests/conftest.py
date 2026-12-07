@@ -92,7 +92,9 @@ def view_listeners(monkeypatch):
 
     for listener in listeners:
         listener.stop()
-        assert not listener.is_alive(), "The listener did not stop"
+    assert not any(
+        listener.is_alive() for listener in listeners
+    ), "A listener did not stop"
 
 
 def __count_listeners() -> int:

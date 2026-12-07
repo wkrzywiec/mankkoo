@@ -142,7 +142,7 @@ def __update_views(oldest_occured_event_date):
     try:
         views.update_views(oldest_occured_event_date)
     except Exception as error:
-        # raising here would end the listener thread and with it every later update
+        # raising here would make the listener reconnect, though its connection is fine
         log.error(f"Failed to update views: {error}", exc_info=True)
 
 

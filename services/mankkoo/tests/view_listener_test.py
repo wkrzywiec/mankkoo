@@ -9,6 +9,7 @@ import mankkoo.data_for_test as dt
 import mankkoo.database as db
 import mankkoo.event_store as es
 import mankkoo.views as views
+from tests.conftest import LISTENERS
 
 
 @pytest.fixture(autouse=True)
@@ -121,9 +122,7 @@ def _listener_connections() -> set[int]:
     """Process ids of the database connections that listen for new events."""
     with db.get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT pid FROM pg_stat_activity WHERE query = 'LISTEN events_added;'"
-            )
+            cur.execute(f"SELECT pid {LISTENERS};")
             return {pid for (pid,) in cur.fetchall()}
 
 
