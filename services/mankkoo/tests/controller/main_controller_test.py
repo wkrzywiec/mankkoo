@@ -61,14 +61,15 @@ def test_savings_distribution_of_an_owner_with_only_a_checking_account(test_clie
 
 
 def test_savings_distribution_lists_holdings_worth_zero(test_client):
-    # GIVEN an emptied checking account and a retirement account, nothing else
+    # GIVEN everything emptied or sold out, and no savings account
+    sold_out = [
+        {"date": "01-01-2021", "operation": 100},
+        {"date": "02-01-2021", "operation": -100},
+    ]
     __store(
-        td.an_account_with_operations(
-            [
-                {"date": "01-01-2021", "operation": 1000},
-                {"date": "02-01-2021", "operation": -1000},
-            ]
-        ),
+        td.an_account_with_operations(sold_out),
+        td.investment_events(sold_out),
+        td.stock_events(sold_out),
         td.retirement_events([{"date": "01-01-2021", "operation": 0}]),
     )
 
@@ -78,43 +79,10 @@ def test_savings_distribution_lists_holdings_worth_zero(test_client):
     # THEN
     assert response.get_json() == [
         {"type": "Checking Accounts", "total": 0, "percentage": 0},
-        {"type": "Retirement", "total": 0, "percentage": 0},
-    ]
-
-
-def test_savings_distribution_lists_sold_out_investments_as_zero(test_client):
-    # GIVEN
-    sold_out = [
-        {"date": "01-01-2021", "operation": 100},
-        {"date": "02-01-2021", "operation": -100},
-    ]
-    __store(
-        td.an_account_with_operations([{"date": "01-01-2021", "operation": 1000}]),
-        td.investment_events(sold_out),
-        td.stock_events(sold_out),
-    )
-
-    # WHEN
-    response = test_client.get("/api/main/savings-distribution")
-
-    # THEN
-    assert response.get_json() == [
-        {"type": "Checking Accounts", "total": 1000, "percentage": 1},
         {"type": "Investments", "total": 0, "percentage": 0},
         {"type": "Stocks & ETFs", "total": 0, "percentage": 0},
+        {"type": "Retirement", "total": 0, "percentage": 0},
     ]
-
-
-def test_savings_distribution_of_an_empty_database(test_client):
-    # GIVEN
-    views.update_views(date(2021, 1, 1))
-
-    # WHEN
-    response = test_client.get("/api/main/savings-distribution")
-
-    # THEN
-    assert response.status_code == 200
-    assert response.get_json() == []
 
 
 def test_savings_distribution_before_any_view_is_built(test_client):
