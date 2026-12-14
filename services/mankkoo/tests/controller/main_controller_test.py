@@ -1,6 +1,9 @@
 import json
+from datetime import date
 
+import mankkoo.data_for_test as td
 import mankkoo.database as db
+import mankkoo.event_store as es
 import mankkoo.views as views
 
 
@@ -42,6 +45,66 @@ def test_savings_distribution(test_client):
     assert response.status_code == 200
     res_body = response.get_json()
     assert view == res_body
+
+
+def test_savings_distribution_of_an_owner_with_only_a_checking_account(test_client):
+    # GIVEN
+    __store(td.an_account_with_operations([{"date": "01-01-2021", "operation": 1000}]))
+
+    # WHEN
+    response = test_client.get("/api/main/savings-distribution")
+
+    # THEN
+    assert response.get_json() == [
+        {"type": "Checking Accounts", "total": 1000, "percentage": 1}
+    ]
+
+
+def test_savings_distribution_lists_holdings_worth_zero(test_client):
+    # GIVEN an emptied checking account and a retirement account, nothing else
+    __store(
+        td.an_account_with_operations(
+            [
+                {"date": "01-01-2021", "operation": 1000},
+                {"date": "02-01-2021", "operation": -1000},
+            ]
+        ),
+        td.retirement_events([{"date": "01-01-2021", "operation": 0}]),
+    )
+
+    # WHEN
+    response = test_client.get("/api/main/savings-distribution")
+
+    # THEN
+    assert response.get_json() == [
+        {"type": "Checking Accounts", "total": 0, "percentage": 0},
+        {"type": "Retirement", "total": 0, "percentage": 0},
+    ]
+
+
+def test_savings_distribution_of_an_empty_database(test_client):
+    # GIVEN
+    views.update_views(date(2021, 1, 1))
+
+    # WHEN
+    response = test_client.get("/api/main/savings-distribution")
+
+    # THEN
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+def test_savings_distribution_before_any_view_is_built(test_client):
+    response = test_client.get("/api/main/savings-distribution")
+
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+def __store(*holdings: dict):
+    es.create([holding["stream"] for holding in holdings])
+    es.store([event for holding in holdings for event in holding["events"]])
+    views.update_views(date(2021, 1, 1))
 
 
 def test_total_history(test_client):

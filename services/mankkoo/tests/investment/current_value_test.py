@@ -91,7 +91,6 @@ def test_totals_and_distributions_use_the_current_value(etf, bonds):
     assert view(views.current_savings_distribution_key) == [
         {"type": "Investments", "total": 450, "percentage": 0.4286},
         {"type": "Stocks & ETFs", "total": 600, "percentage": 0.5714},
-        {"type": "Retirement", "total": None, "percentage": None},
     ]
     assert view(views.investment_types_distribution_key) == [
         {"type": "Etf", "total": 600, "percentage": 0.5714},
