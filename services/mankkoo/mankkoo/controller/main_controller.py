@@ -35,7 +35,8 @@ class SavingsDistribution(Schema):
     description="Information about the distribution of wealth",
 )
 def savings_distribution():
-    return views.load_view(views.current_savings_distribution_key)
+    # no view is built before the first event is stored
+    return views.load_view(views.current_savings_distribution_key) or []
 
 
 class TotalHistoryPerDay(Schema):

@@ -161,7 +161,6 @@ def test_total_savings_and_distribution(portfolio):
         {"type": "Savings Accounts", "total": 4000, "percentage": 0.5579},
         {"type": "Investments", "total": 2100, "percentage": 0.2929},
         {"type": "Stocks & ETFs", "total": 970, "percentage": 0.1353},
-        {"type": "Retirement", "total": None, "percentage": None},
     ]
 
 

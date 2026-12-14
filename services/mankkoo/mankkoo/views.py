@@ -350,9 +350,12 @@ def __load_current_total_savings_distribution(
         "Retirement",
     ]
     rows.sort(key=lambda row: order.index(row[0]) if row[0] in order else len(order))
+    # a kind of savings with nothing to sum is not listed, unlike one worth zero
+    rows = [(type, total) for type, total in rows if total is not None]
     whole = __sum(total for _, total in rows)
     return [
-        {"type": type, "total": total, "percentage": __share(total, whole)}
+        # no share can be taken of a whole worth zero
+        {"type": type, "total": total, "percentage": __share(total, whole) or 0}
         for type, total in rows
     ]
 
