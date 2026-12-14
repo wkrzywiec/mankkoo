@@ -82,6 +82,29 @@ def test_savings_distribution_lists_holdings_worth_zero(test_client):
     ]
 
 
+def test_savings_distribution_lists_sold_out_investments_as_zero(test_client):
+    # GIVEN
+    sold_out = [
+        {"date": "01-01-2021", "operation": 100},
+        {"date": "02-01-2021", "operation": -100},
+    ]
+    __store(
+        td.an_account_with_operations([{"date": "01-01-2021", "operation": 1000}]),
+        td.investment_events(sold_out),
+        td.stock_events(sold_out),
+    )
+
+    # WHEN
+    response = test_client.get("/api/main/savings-distribution")
+
+    # THEN
+    assert response.get_json() == [
+        {"type": "Checking Accounts", "total": 1000, "percentage": 1},
+        {"type": "Investments", "total": 0, "percentage": 0},
+        {"type": "Stocks & ETFs", "total": 0, "percentage": 0},
+    ]
+
+
 def test_savings_distribution_of_an_empty_database(test_client):
     # GIVEN
     views.update_views(date(2021, 1, 1))
