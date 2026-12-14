@@ -41,6 +41,7 @@ mankkoo/              # application source
   account/
     importer/         # bank CSV parsers (pl_ing, pl_mbank, pl_millenium)
     account.py        # account operations
+    operation.py      # deposit/withdrawal and balance rules, no DB
     account_db.py     # account DB queries
     models.py         # Bank/Account/Importer enums & ABC
   controller/         # APIFlask blueprints (one per domain)

@@ -28,7 +28,7 @@ def record(event_type: str, data: dict, previous_balance: float) -> dict | Refus
     typed = data.get("amount")
     if typed is None or (isinstance(typed, str) and not typed.strip()):
         return Refusal("Amount is required")
-    amount = _signed_amount(event_type, typed)
+    amount = __signed_amount(event_type, typed)
     if amount is None:
         return Refusal(f"Amount must be a number, but '{typed}' was provided")
 
@@ -47,20 +47,20 @@ def balance_after(events: Iterable[tuple[str, Any, Any]]) -> Decimal:
     """
     balance = Decimal(0)
     for event_type, amount, saved_balance in events:
-        saved = _money(saved_balance)
+        saved = __money(saved_balance)
         if saved is not None:
             balance = saved
         elif event_type in _DIRECTIONS:
-            balance += _signed_amount(event_type, amount) or Decimal(0)
+            balance += __signed_amount(event_type, amount) or Decimal(0)
     return balance
 
 
-def _signed_amount(event_type: str, amount: Any) -> Decimal | None:
-    money = _money(amount)
+def __signed_amount(event_type: str, amount: Any) -> Decimal | None:
+    money = __money(amount)
     return None if money is None else _DIRECTIONS[event_type] * abs(money)
 
 
-def _money(value: Any) -> Decimal | None:
+def __money(value: Any) -> Decimal | None:
     """Reads a number, or text such as '1 234,56', in whole grosze. None for anything else."""
     if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
         return None
