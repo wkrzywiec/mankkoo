@@ -20,3 +20,13 @@ The maintained source for verifying the user-facing behaviour of Mankkoo. Read t
 - [Accounts](./accounts.md): account list, transactions and bank CSV import on `/accounts`.
 - [Investments](./investments.md): portfolio figures, wallets and recording transactions on `/investments`.
 - [Streams](./streams.md): creating, labelling and adding events to accounts and investments on `/streams`.
+
+## Known bugs (2026-12-14, 0dea5c4)
+
+| Issue | Shows up when |
+|---|---|
+| [#143](https://github.com/wkrzywiec/mankkoo/issues/143) | a CSV file is imported into a `PL_MBANK` account: the upload answers 500 |
+| [#144](https://github.com/wkrzywiec/mankkoo/issues/144) | the tab of a wallet whose investments are all sold out is opened on `/investments`: the page crashes |
+| [#145](https://github.com/wkrzywiec/mankkoo/issues/145) | savings and investments without a `wallet` label add up to more than any wallet: `/investments` crashes |
+
+No journey covers these, and the seed triggers none of them. Keep test data clear of them unless the change under test is the fix. Once one is fixed, remove its row and the matching gotcha.

@@ -32,7 +32,7 @@ $V run .agents/skills/verify-mankkoo/journeys/accounts_import.py
 ## Gotchas
 
 - The page does not refresh after an upload.
-- The importer comes from the account's `importer` metadata (`PL_ING`, `PL_MBANK`, `PL_MILLENIUM`). Empty or unknown: the upload answers 500. So does `PL_MBANK`: its importer cannot read an uploaded file.
+- The importer comes from the account's `importer` metadata (`PL_ING`, `PL_MBANK`, `PL_MILLENIUM`). Empty or unknown: the upload answers 500. So does `PL_MBANK`: its importer cannot read an uploaded file ([#143](https://github.com/wkrzywiec/mankkoo/issues/143)).
 - ING files are read as windows-1250. `tests/account/data/test_pl_ing.csv` is UTF-8 and fails on upload: use `mv.ing_csv`.
 - Importing the same file twice stores the rows twice; there is no de-duplication to rely on.
 - Deposits and withdrawals added on the [Streams](./streams.md) page show up here, and the next import continues from their balance.
