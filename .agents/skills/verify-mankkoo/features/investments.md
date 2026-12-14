@@ -30,10 +30,10 @@ $V run .agents/skills/verify-mankkoo/journeys/investments.py   # INV-2..5
 - **Fill:** `#occuredAt` (today by default); buy and sale use `#units` and `#totalValue`, a price update uses `#totalValuePriceUpdate`.
 - **Refused sale:** 11 units, `Submit`. The form shows `Cannot sell more units than currently owned` and `api/investments/transactions/<id>` still has one entry.
 - **Price update:** total `1200`, `Submit`, expect `POST /api/investments/events` with 201.
-- **See the result:** wait until `api/investments/indicators` `totalInvestments` grew by 200, then open the page again. `ETF Priced` is listed, `Results by Type` shows `1200,00 zł` and a gain of `200,00 zł`.
+- **See the result:** wait until the wallet's last value in `api/investments/deposited-vs-value/history/by-type-per-wallet` grew by 200, then open the page again. `ETF Priced` is listed; the `Etf` row of `Results by Type` reads `1000,00 zł`, `1200,00 zł`, `200,00 zł`, `20%`.
 - **Second view:** `mv.sql` shows `ETFPriced` as the stream's second event.
 
-`INV-6` has no journey yet: follow the same steps and check `units` and `balance` of the new event.
+`INV-6` has no journey yet. On a fresh instance, buy 2 units for `300`, then sell 3 for `400`, waiting after each as above (wallet value 1800, then 1475). `api/investments/transactions/<id>` lists the newest first, with balances 1300 and 975, and the `Etf` row ends at `900,00 zł`, `975,00 zł`, `75,00 zł`. After a buy `ETF Bought` is listed twice: use `.first`.
 
 ## Gotchas
 
@@ -42,3 +42,6 @@ $V run .agents/skills/verify-mankkoo/journeys/investments.py   # INV-2..5
 - The UI shows `ETF Bought`; the stored event type is `ETFBought`.
 - `Investments vs inflation` is always `no data`.
 - `Total Investments` includes savings accounts; `Results by Type` does not.
+- The views are rebuilt one after another and `indicators` is among the first: waiting on it can show old `Results` tables.
+- Selling out every investment of a wallet crashes its tab ([#144](https://github.com/wkrzywiec/mankkoo/issues/144)).
+- A new savings account or investment without a `wallet` label can crash the page ([#145](https://github.com/wkrzywiec/mankkoo/issues/145)): give test streams a wallet.

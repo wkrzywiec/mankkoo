@@ -21,11 +21,12 @@ The maintained source for verifying the user-facing behaviour of Mankkoo. Read t
 - [Investments](./investments.md): portfolio figures, wallets and recording transactions on `/investments`.
 - [Streams](./streams.md): creating, labelling and adding events to accounts and investments on `/streams`.
 
-## Known bugs, found when this map was built (2026-12-14, 26e47a6)
+## Known bugs (2026-12-14, 0dea5c4)
 
-| Journey | Fails because |
+| Issue | Shows up when |
 |---|---|
-| `overview_without_retirement.py` | [#136](https://github.com/wkrzywiec/mankkoo/issues/136): the Overview page crashes when the owner has no retirement account, no investment or no stocks |
-| `streams_event_without_balance.py` | [#137](https://github.com/wkrzywiec/mankkoo/issues/137): an account event added on the Streams page has no balance: the whole account drops out of the totals, the Overview page crashes if it was the only account of its type, and CSV imports into it fail |
+| [#143](https://github.com/wkrzywiec/mankkoo/issues/143) | a CSV file is imported into a `PL_MBANK` account: the upload answers 500 |
+| [#144](https://github.com/wkrzywiec/mankkoo/issues/144) | the tab of a wallet whose investments are all sold out is opened on `/investments`: the page crashes |
+| [#145](https://github.com/wkrzywiec/mankkoo/issues/145) | savings and investments without a `wallet` label add up to more than any wallet: `/investments` crashes |
 
-A failure of these two is expected until the app is fixed. Once one passes, remove its row and the matching gotcha.
+No journey covers these, and the seed triggers none of them. Keep test data clear of them unless the change under test is the fix. Once one is fixed, remove its row and the matching gotcha.

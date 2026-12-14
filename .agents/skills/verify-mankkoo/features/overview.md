@@ -7,7 +7,7 @@ The landing page summarises savings, last month's income, the distribution of sa
 - `OVR-1` Indicators: Savings and Last Month Income.
 - `OVR-2` Financial Savings tile: a table by type with a total, and a pie chart.
 - `OVR-3` Charts: monthly income, savings history, invested against current value.
-- `OVR-4` The page renders for an owner without a retirement stream (known bug).
+- `OVR-4` The page renders for an owner without a retirement stream.
 
 ## How to get to it (user POV)
 
@@ -30,8 +30,8 @@ $V run .agents/skills/verify-mankkoo/journeys/overview_without_retirement.py  # 
 
 ## Gotchas
 
-- `OVR-4`: with nothing of one kind (retirement, investments or stocks), `/api/main/savings-distribution` returns `"total": null` for it and `app/page.tsx` calls `.toString()` on it. The page is replaced by `Unhandled Runtime Error`.
+- `OVR-4`: a kind with nothing to sum (retirement, investments or stocks) is left out of the table and of `/api/main/savings-distribution`. A kind worth zero stays listed.
 - Several tiles are named `Financial Savings` and `Total Net Worth`: use `.first` or `.nth()`.
 - `Net Worth`, `Last Month Spendings` and several tiles always show `no data`: not built yet, not a failure.
 - The `Retirement` history tile shows `no data`; the retirement balance is counted in `Savings`.
-- Views exist only after an event was stored: with `up --no-seed` the figures are empty.
+- Views exist only after an event was stored: with `up --no-seed` Savings and Last Month Income read `0,00 zł` and the tiles `no data`.

@@ -1,4 +1,4 @@
-"""Known bug: fails until an account event added on the Streams page gets a balance."""
+"""A deposit added with only the fields the form offers counts in the totals and leaves the account importable."""
 
 import datetime as dt
 
