@@ -50,11 +50,6 @@ def journey(mv):
     modal.locator(".Dropdown-option", has_text="MoneyDeposited").click()
     for prop, value in (("amount", "300"), ("currency", "PLN"), ("title", "From the Streams page")):
         mv.fill_property(modal.locator("table"), prop, value)
-    # the form offers no balance row, see streams_event_without_balance.py
-    table = modal.locator("[class*='tableContainer']")
-    table.get_by_role("button", name="Add Row").click()
-    table.locator("tbody tr").last.locator("input").nth(0).fill("balance")
-    table.locator("tbody tr").last.locator("input").nth(1).fill("300")
     mv.shot("add-event-form")
     modal.get_by_role("button", name="Submit").click()
     mv.accept_alert("Success!", "event-added")
@@ -65,5 +60,18 @@ def journey(mv):
     mv.shot("event-listed")
     events = mv.api("GET", f"api/streams/{stream_id}/events")
     mv.check(len(events) == 1 and events[0]["type"] == "MoneyDeposited", "one MoneyDeposited event was stored")
+    mv.check(events[0]["data"]["amount"] == 300 and events[0]["data"]["balance"] == 300, "it has a numeric amount and a balance")
     summary = mv.tile("Stream summary").inner_text()
     mv.check("Verify Alias" in summary and "Page Wallet" in summary, "Stream summary shows the alias and wallet")
+
+    # refused: an amount that is not a number
+    mv.tile("Events").get_by_role("button", name="Add event").click()
+    modal = mv.modal()
+    modal.locator("input[type='date']").fill(dt.date.today().isoformat())
+    modal.locator(".Dropdown-control").click()
+    modal.locator(".Dropdown-option", has_text="MoneyDeposited").click()
+    mv.fill_property(modal.locator("table"), "amount", "abc")
+    modal.get_by_role("button", name="Submit").click()
+    mv.page.locator(".swal2-popup").get_by_text("Amount must be a number").wait_for()
+    mv.accept_alert("Error!", "amount-refused")
+    mv.check(len(mv.api("GET", f"api/streams/{stream_id}/events")) == 1, "the refused amount stored nothing")

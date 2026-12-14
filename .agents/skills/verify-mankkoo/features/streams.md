@@ -8,7 +8,7 @@ Every account and investment is a stream. The owner creates streams, edits their
 - `STR-2` Add a stream.
 - `STR-3` Edit metadata and labels, such as `wallet` and `include_in_wealth`.
 - `STR-4` Add an event.
-- `STR-5` An account event added here counts like an imported one (known bug).
+- `STR-5` An account event added here counts like an imported one.
 
 ## How to get to it (user POV)
 
@@ -34,7 +34,7 @@ $V run .agents/skills/verify-mankkoo/journeys/streams_event_without_balance.py  
 
 ## Gotchas
 
-- `STR-5`: the form offers `amount`, `currency` and `title` for account events, but figures read `data.balance` of the latest event. The whole account drops out of the totals, and the next CSV import into the account answers 500 (`float() argument must be … not 'NoneType'`). `streams.py` adds a `balance` row by hand to stay clear of it.
+- `STR-4`, `STR-5`: for `MoneyDeposited` and `MoneyWithdrawn` on account and retirement streams the backend works out `balance` and takes the sign from the event type. An amount that is not a number is refused, and the alert says why.
 - The dialog stays open after `Submit` and the page behind it is stale: `Close`, reload, reopen the stream. A second event without reloading reuses the version and fails.
 - The form's column headers read `Value | Property`, but the first column is the property.
 - A changed label updates totals only after the next stored event, or `POST api/admin/views` with `{"fromDate": "…"}`.

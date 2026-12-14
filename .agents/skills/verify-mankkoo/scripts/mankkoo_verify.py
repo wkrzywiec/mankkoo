@@ -329,7 +329,7 @@ def seed(state, retirement=True):
     deposit(ids["savings"], 5000)
     buy(ids["etf"], 10, 1000)
     buy(ids["bonds"], 5, 500)
-    if retirement:  # the Overview page crashes without one, see features/overview.md
+    if retirement:
         ids["retirement"] = stream("retirement", "retirement", "Verify Retirement", {"alias": "Verify Retirement"})
         deposit(ids["retirement"], 2000)
     state["seed"] = ids

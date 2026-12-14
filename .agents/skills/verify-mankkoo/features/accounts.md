@@ -27,12 +27,13 @@ $V run .agents/skills/verify-mankkoo/journeys/accounts_import.py
 - **Reload and reselect:** `mv.goto("/accounts")`, click the account. New rows and the new balance `1209,50 zł` are in the table.
 - **Second view:** `mv.sql("select type, data->>'amount', data->>'balance' from events where stream_id = '…' order by version")` returns three rows.
 - **Totals follow:** `mv.api("GET", "api/main/indicators")["savings"]` grows by 209.5.
+- **Details and chart (`ACC-1`, `ACC-3`, no journey):** select `Verify Bank - Verify Savings`. The tile of that name shows `Number: PL00 VERI FY00 02` and `Type: savings`; `mv.tile("Account History").locator("canvas")` is the chart.
 
 ## Gotchas
 
 - The page does not refresh after an upload.
-- The importer comes from the account's `importer` metadata (`PL_ING`, `PL_MBANK`, `PL_MILLENIUM`). Empty or unknown: the upload answers 500.
+- The importer comes from the account's `importer` metadata (`PL_ING`, `PL_MBANK`, `PL_MILLENIUM`). Empty or unknown: the upload answers 500. So does `PL_MBANK`: its importer cannot read an uploaded file.
 - ING files are read as windows-1250. `tests/account/data/test_pl_ing.csv` is UTF-8 and fails on upload: use `mv.ing_csv`.
 - Importing the same file twice stores the rows twice; there is no de-duplication to rely on.
-- An account with an event that lacks a balance cannot be imported into, see [Streams](./streams.md).
+- Deposits and withdrawals added on the [Streams](./streams.md) page show up here, and the next import continues from their balance.
 - The first account in the list is selected on load.

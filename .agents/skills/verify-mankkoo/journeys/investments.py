@@ -19,6 +19,16 @@ def add_transaction(mv, action, total, units=None):
 def journey(mv):
     etf = mv.seed["etf"]
     before = mv.api("GET", "api/investments/indicators")["totalInvestments"]
+
+    def wallet_value():  # from the view that is rebuilt last
+        history = mv.api("GET", "api/investments/deposited-vs-value/history/by-type-per-wallet")
+        return history["wallets"]["Verify Wallet"]["total"]["value"][-1]
+
+    def row(tile, label):
+        cells = mv.tile(tile).get_by_role("row").filter(has_text=label).get_by_role("cell")
+        return [cell.replace("\xa0", " ") for cell in cells.all_inner_texts()]
+
+    value_before = wallet_value()
     open_etf(mv)
     mv.shot("before")
 
@@ -37,14 +47,16 @@ def journey(mv):
     mv.check(posted.value.status == 201, f"POST /api/investments/events -> {posted.value.status}")
 
     # the page reloads at once, before the views are rebuilt: wait, then open it again
-    mv.wait_for(lambda: mv.api("GET", "api/investments/indicators")["totalInvestments"] == before + 200, "views to include the price")
+    mv.wait_for(lambda: wallet_value() == value_before + 200, "views to include the price")
     open_etf(mv)
     mv.tile("Transactions").get_by_text("ETF Priced").wait_for()
     mv.shot("after-price-update")
-    text = mv.page.locator("main").inner_text().replace("\xa0", " ")
+    text = mv.tile("Total Investments").inner_text().replace("\xa0", " ")
     total = f"{before + 200:.2f}".replace(".", ",")
     mv.check(f"{total} zł" in text, f"Total Investments shows {total} zł")
-    by_type = mv.tile("Results by Type").inner_text().replace("\xa0", " ")
-    mv.check("1200,00 zł" in by_type and "200,00 zł" in by_type, "Results by Type shows ETF value 1200 and gain 200")
+    etf_row = row("Results by Type", "Etf")
+    mv.check(etf_row[-4:] == ["1000,00 zł", "1200,00 zł", "200,00 zł", "20%"], f"Results by Type, Etf row: {etf_row}")
+    wallet_row = row("Results by Wallet", "Verify Wallet")
+    mv.check(wallet_row[-4:-1] == ["1500,00 zł", "1700,00 zł", "200,00 zł"], f"Results by Wallet, Verify Wallet row: {wallet_row}")
     rows = mv.sql(f"select type, data->>'balance', data->>'pricePerUnit' from events where stream_id = '{etf}' order by version")
     mv.check("ETFPriced" in rows and "(2 rows)" in rows, "ETFPriced stored as the second event")
