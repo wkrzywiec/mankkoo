@@ -59,9 +59,11 @@ export function postJson(apiPath: string, body: {[key: string]: any}, successMsg
     })
     .catch(error => {
         console.error(error);
+        // a 400 says what is wrong with the request, in words meant for the user
+        const reason = error.response?.status === 400 ? error.response.data?.message : undefined;
         MySwal.fire({
             title: 'Error!',
-            text: failureMsg ? failureMsg : 'There was a problem with creating a resource',
+            text: reason || failureMsg || 'There was a problem with creating a resource',
             icon: 'error',
             confirmButtonText: 'Ok'
         })

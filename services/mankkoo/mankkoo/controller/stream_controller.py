@@ -4,6 +4,7 @@ from apiflask import APIBlueprint, Schema, abort
 from apiflask.fields import Boolean, Date, Integer, Mapping, String
 
 import mankkoo.event_store as es
+from mankkoo.account import account_db, operation
 from mankkoo.base_logger import log
 from mankkoo.stream import stream_db as database
 from mankkoo.stream.stream_db import Event, Stream, StreamsQueryResult
@@ -136,11 +137,19 @@ def add_event(stream_id, json_data):
             message=f"Failed to add an event. There is no stream with the id: '{stream_id}'",
         )
 
+    data = body["data"]
+    if operation.is_operation(stream.type, body["type"]):
+        previous_balance = account_db.get_account_balance(stream_id)
+        outcome = operation.record(body["type"], data, previous_balance)
+        if isinstance(outcome, operation.Refusal):
+            abort(400, message=f"Failed to add an event. {outcome.reason}")
+        data = outcome
+
     event = es.Event(
         stream.type,
         stream.id,
         body["type"],
-        body["data"],
+        data,
         body["occuredAt"],
         body["version"],
     )

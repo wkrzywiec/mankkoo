@@ -255,7 +255,7 @@ export default function Streams() {
       version: (streamDetails ? streamDetails.version : 0) + 1,
       data: buildEventPayload(addEventData)
     }
-    postJson(`streams/${streamDetails?.id}/events`, body, 'New stream was created', 'Failed to create a new strem')
+    postJson(`streams/${streamDetails?.id}/events`, body, 'New event was added', 'Failed to add the event')
   }
 
 

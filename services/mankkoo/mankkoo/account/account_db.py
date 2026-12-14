@@ -2,6 +2,7 @@ from apiflask import Schema
 from apiflask.fields import Boolean, Float, String
 
 import mankkoo.database as db
+from mankkoo.account import operation
 from mankkoo.account.models import Bank
 from mankkoo.base_logger import log
 
@@ -101,26 +102,23 @@ def get_bank_type(account_id: str) -> Bank:
 
 def get_account_balance(account_id: str) -> float:
     log.info(f"Getting balance for an account: {account_id}...")
-    query = f"""
+    query = """
     SELECT
-        (data ->> 'balance')::numeric AS balance
+        type,
+        data ->> 'amount' AS amount,
+        data ->> 'balance' AS balance
     FROM
         events
     WHERE
-        stream_id = '{account_id}'
+        stream_id = %s
     ORDER BY
-        version DESC
-    LIMIT 1;
+        version;
     """
     with db.get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(query)
-            result = cur.fetchone()
-            if result is None:
-                return 0
-            else:
-                (balance,) = result
-    return float(balance)
+            cur.execute(query, (account_id,))
+            rows = cur.fetchall()
+    return float(operation.balance_after(rows))
 
 
 class AccountOperation(Schema):
