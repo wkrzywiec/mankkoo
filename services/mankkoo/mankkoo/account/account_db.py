@@ -116,7 +116,7 @@ def get_account_balance(account_id: str) -> float:
     """
     with db.get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(query, (account_id,))
+            cur.execute(query, (str(account_id),))
             rows = cur.fetchall()
     return float(operation.balance_after(rows))
 
