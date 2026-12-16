@@ -1,6 +1,6 @@
 import time
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 import mankkoo.app as app
 import mankkoo.data_for_test as dt
@@ -284,6 +284,28 @@ def test_investment_wallets_distribution_view_is_updated():
         timeout=10,
         interval=1,
     )
+
+
+def test_wallet_distribution_names_money_without_a_wallet():
+    # GIVEN: a savings account without a wallet label holds the largest share
+    savings = dt.an_account_with_operations(
+        [{"date": "01-01-2021", "operation": 50000}], type="savings"
+    )
+    del savings["stream"].labels["wallet"]
+    etf = dt.stock_events(
+        [{"date": "01-01-2021", "operation": 6500}], wallet="Verify Wallet"
+    )
+    es.create([savings["stream"], etf["stream"]])
+    es.store(savings["events"] + etf["events"])
+
+    # WHEN
+    views.update_views(date(2021, 1, 1))
+
+    # THEN
+    assert views.load_view(views.investment_wallets_distribution_key) == [
+        {"wallet": "No wallet", "total": 50000, "percentage": 0.885},
+        {"wallet": "Verify Wallet", "total": 6500, "percentage": 0.115},
+    ]
 
 
 def test_investment_types_distribution_per_wallet_view_is_updated():
@@ -1515,6 +1537,22 @@ def test_deposited_vs_value_per_wallet_aggregates_same_wallet():
         return ike_entries[0]["deposited"] == 15000.0
 
     __wait_for_condition(single_wallet_aggregated, timeout=10, interval=1)
+
+
+def test_deposited_vs_value_per_wallet_names_money_without_a_wallet():
+    # GIVEN
+    etf = dt.stock_events([{"date": "01-01-2023", "operation": 10000}], type="ETF")
+    del etf["stream"].labels["wallet"]
+    es.create([etf["stream"]])
+    es.store(etf["events"])
+
+    # WHEN
+    views.update_views(date(2023, 1, 1))
+
+    # THEN
+    assert views.load_view(views.investment_deposited_vs_value_per_wallet_key) == [
+        {"wallet": "No wallet", "deposited": 10000, "value": 10000}
+    ]
 
 
 # ── investment-deposited-vs-value-history ────────────────────────────────────

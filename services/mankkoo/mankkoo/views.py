@@ -35,6 +35,9 @@ investment_deposited_vs_value_history_by_type_per_wallet_key = (
     "investment-deposited-vs-value-history-by-type-per-wallet"
 )
 
+# name of the row that gathers the money without a wallet label
+NO_WALLET = "No wallet"
+
 
 def load_view(view_name):
     log.info(f"Loading '{view_name}' view...")
@@ -581,7 +584,7 @@ def __load_investment_wallets_distribution(
 
     totals = defaultdict(list)
     for wallet, total in per_source:
-        totals[wallet].append(total)
+        totals[wallet or NO_WALLET].append(total)
     rows = [(wallet, __sum(values)) for wallet, values in totals.items()]
 
     whole = __sum(total for _, total in rows)
@@ -694,7 +697,7 @@ def __load_investment_deposited_vs_value_per_wallet(
             "value": float(value or 0),
         }
         for wallet, deposited, value in __deposited_and_value_by(
-            investments, lambda s: s.wallet
+            investments, lambda s: s.wallet or NO_WALLET
         )
     ]
 
