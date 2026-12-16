@@ -17,8 +17,9 @@ export function currencyFormat(value?: number | string): string {
   }).format(number);
 }
 
-export function percentage(value?: number): string {
-  const per = value === undefined ? 0 : value;
+export function percentage(value?: number | null): string {
+  // views stored before the backend stopped sending null shares still hold them
+  const per = value ?? 0;
   return per.toLocaleString("pl-PL", {style: "percent", maximumFractionDigits: 2});
 }
 

@@ -43,5 +43,4 @@ $V run .agents/skills/verify-mankkoo/journeys/investments.py   # INV-2..5
 - `Investments vs inflation` is always `no data`.
 - `Total Investments` includes savings accounts; `Results by Type` does not.
 - The views are rebuilt one after another and `indicators` is among the first: waiting on it can show old `Results` tables.
-- Selling out every investment of a wallet crashes its tab ([#144](https://github.com/wkrzywiec/mankkoo/issues/144)).
 - A new savings account or investment without a `wallet` label can crash the page ([#145](https://github.com/wkrzywiec/mankkoo/issues/145)): give test streams a wallet.
