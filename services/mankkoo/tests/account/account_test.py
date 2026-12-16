@@ -67,6 +67,124 @@ def test_new_operations_are_added_to_event_store(mocker):
     }
 
 
+@pytest.mark.parametrize("encoding", ["cp1250", "utf-8-sig"])
+def test_mbank_export_is_imported_by_its_contents(encoding):
+    # GIVEN
+    account_stream = td.any_account_stream()
+    account_stream.metadata["importer"] = "PL_MBANK"
+    account_id = account_stream.id
+    es.create([account_stream])
+    es.store(
+        [
+            es.Event(
+                stream_type="account",
+                stream_id=account_id,
+                event_type="MoneyDeposited",
+                data={
+                    "title": "Opening",
+                    "amount": 200.0,
+                    "balance": 200.0,
+                    "currency": "PLN",
+                },
+                occured_at=datetime.datetime(2026, 2, 1, tzinfo=datetime.timezone.utc),
+                version=1,
+            )
+        ]
+    )
+    # newest first, as mBank lists them
+    export = __mbank_export(
+        __mbank_row("2026-03-20", "Czynsz za marzec", "-1 500,00"),
+        __mbank_row(
+            "2026-03-10",
+            "Żółta Żabka          ZAKUP PRZY UŻYCIU KARTY          ",
+            "-12,34",
+        ),
+        __mbank_row("2026-03-10", "Wypłata - Przykładowa Spółka", "4 000,00"),
+        __mbank_row("2026-03-02", "Wpłata własna", "100,50"),
+    )
+
+    # WHEN
+    account.add_new_operations(account_id, contents=export.encode(encoding))
+
+    # THEN
+    imported = __load_events(account_id)[1:]
+    assert [
+        (
+            e.event_type,
+            e.occured_at.date().isoformat(),
+            e.data["title"],
+            e.data["amount"],
+            e.data["balance"],
+        )
+        for e in imported
+    ] == [
+        ("MoneyDeposited", "2026-03-02", "Wpłata własna", 100.5, 300.5),
+        (
+            "MoneyDeposited",
+            "2026-03-10",
+            "Wypłata - Przykładowa Spółka",
+            4000.0,
+            4300.5,
+        ),
+        (
+            "MoneyWithdrawn",
+            "2026-03-10",
+            "Żółta Żabka ZAKUP PRZY UŻYCIU KARTY",
+            -12.34,
+            4288.16,
+        ),
+        ("MoneyWithdrawn", "2026-03-20", "Czynsz za marzec", -1500.0, 2788.16),
+    ]
+    assert all(e.data["currency"] == "PLN" for e in imported)
+
+
+def test_file_that_is_not_an_mbank_export_adds_nothing():
+    # GIVEN
+    account_stream = td.any_account_stream()
+    account_stream.metadata["importer"] = "PL_MBANK"
+    es.create([account_stream])
+
+    # WHEN
+    with pytest.raises(ValueError, match="Not an mBank list of operations"):
+        account.add_new_operations(
+            account_stream.id, contents=account_operations_raw_data
+        )
+
+    # THEN
+    assert __load_events(account_stream.id) == []
+
+
+def __mbank_export(*operation_rows: str) -> str:
+    """A made-up mBank "Lista operacji" export, laid out as the bank writes it."""
+    lines = [
+        "mBank S.A. Bankowość Detaliczna;",
+        "www.mBank.pl;",
+        "",
+        "#Klient;",
+        "JAN PRZYKŁADOWY;",
+        "",
+        "Lista operacji;",
+        "",
+        "#Za okres:;",
+        "01.03.2026;31.03.2026;",
+        "",
+        "#Waluta;#Wpływy;#Wydatki;",
+        "PLN;4 100,50;-1 512,34;",
+        "",
+        "#Data operacji;#Opis operacji;#Rachunek;#Kategoria;#Kwota;",
+        *operation_rows,
+        "",
+        "",
+    ]
+    return "\r\n".join(lines)
+
+
+def __mbank_row(date: str, description: str, amount: str) -> str:
+    return (
+        f'{date};"{description}";"eKonto 0000 ... 0000";"Bez kategorii";{amount} PLN;;'
+    )
+
+
 def __load_events(stream_id: uuid.UUID) -> list[es.Event]:
     result = []
 

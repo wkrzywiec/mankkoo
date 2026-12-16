@@ -113,7 +113,10 @@ def __round(value: Decimal | None, places: int = 2) -> Decimal | None:
 
 
 def __share(total: Decimal | None, whole: Decimal | None) -> Decimal | None:
-    return None if total is None or not whole else __round(total / whole, 4)
+    if total is None:
+        return None
+    # no share can be taken of a whole worth zero, so each part of it has none
+    return __round(total / whole, 4) if whole else Decimal(0)
 
 
 def __largest_first(total: Decimal | None) -> tuple:
@@ -357,8 +360,7 @@ def __load_current_total_savings_distribution(
     rows = [(type, total) for type, total in rows if total is not None]
     whole = __sum(total for _, total in rows)
     return [
-        # no share can be taken of a whole worth zero
-        {"type": type, "total": total, "percentage": __share(total, whole) or 0}
+        {"type": type, "total": total, "percentage": __share(total, whole)}
         for type, total in rows
     ]
 

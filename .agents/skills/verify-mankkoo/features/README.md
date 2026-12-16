@@ -26,6 +26,5 @@ The maintained source for verifying the user-facing behaviour of Mankkoo. Read t
 | Issue | Shows up when |
 |---|---|
 | [#143](https://github.com/wkrzywiec/mankkoo/issues/143) | a CSV file is imported into a `PL_MBANK` account: the upload answers 500 |
-| [#144](https://github.com/wkrzywiec/mankkoo/issues/144) | the tab of a wallet whose investments are all sold out is opened on `/investments`: the page crashes |
 
 No journey covers these, and the seed triggers none of them. Keep test data clear of them unless the change under test is the fix. Once one is fixed, remove its row and the matching gotcha.
