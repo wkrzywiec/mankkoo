@@ -10,14 +10,6 @@ import mankkoo.database as db
 HEADER_START = "#Data operacji"
 
 
-def decode(contents: bytes) -> str:
-    """Exports are UTF-8 or, for some, windows-1250. Polish letters written in windows-1250 are not valid UTF-8."""
-    try:
-        return contents.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return contents.decode("windows-1250")
-
-
 class Mbank(models.Importer):
     # Mbank bank (PL) - https://www.mbank.pl
     def load_file_by_filename(self, file_path: str) -> pd.DataFrame:
@@ -25,7 +17,7 @@ class Mbank(models.Importer):
             return self.load_file_by_contents(file.read())
 
     def load_file_by_contents(self, contents: bytes) -> pd.DataFrame:
-        lines = decode(contents).splitlines()
+        lines = self.__decode(contents).splitlines()
         header = next(
             (i for i, line in enumerate(lines) if line.startswith(HEADER_START)), None
         )
@@ -38,6 +30,13 @@ class Mbank(models.Importer):
         return pd.read_csv(
             io.StringIO("\n".join(lines[header:])), sep=";", index_col=False, dtype=str
         )
+
+    def __decode(self, contents: bytes) -> str:
+        # UTF-8 or windows-1250; Polish letters written in windows-1250 are not valid UTF-8
+        try:
+            return contents.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return contents.decode("windows-1250")
 
     def format_file(self, df: pd.DataFrame, account_id: str):
         df = df[["#Data operacji", "#Opis operacji", "#Kwota"]]
