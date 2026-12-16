@@ -23,6 +23,11 @@ export function percentage(value?: number | null): string {
   return per.toLocaleString("pl-PL", {style: "percent", maximumFractionDigits: 2});
 }
 
+export function walletName(wallet: string | null): string {
+  // views stored before the backend named money without a wallet still hold null
+  return wallet || "No wallet";
+}
+
 export function iban(value?: string): string {
   const iban = value === undefined ? '' : value;
   return iban.replace(/[^\dA-Z]/g, '').replace(/(.{4})/g, '$1 ').trim();

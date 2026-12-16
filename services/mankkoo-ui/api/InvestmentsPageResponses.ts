@@ -19,7 +19,7 @@ export interface InvestmentTypesDistributionResponse {
 export interface WalletDistributionItem {
     percentage: number;
     total: number;
-    wallet: string;
+    wallet: string | null;
 }
 
 export interface WalletsDistributionResponse {
@@ -84,7 +84,7 @@ export interface DepositedVsValueItem {
 }
 
 export interface DepositedVsValuePerWalletItem {
-    wallet: string;
+    wallet: string | null;
     deposited: number;
     value: number;
 }

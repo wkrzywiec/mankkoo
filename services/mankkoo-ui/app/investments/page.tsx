@@ -7,7 +7,7 @@ import Indicator from "@/components/elements/Indicator";
 import TileHeader from "@/components/elements/TileHeader";
 import PieChart, { PieChartData } from "@/components/charts/Piechart";
 import TabList from "@/components/elements/TabList";
-import { currencyFormat, percentage } from "@/utils/Formatter";
+import { currencyFormat, percentage, walletName } from "@/utils/Formatter";
 import { useInvestmentsData } from "./useInvestmentsData";
 import { TableData } from "@/components/charts/Table";
 import Loader from "@/components/elements/Loader";
@@ -91,7 +91,7 @@ export default function Investments() {
       const walletsTable: TableData = { data: [], hasHeader: false, boldLastRow: true, currencyColumnIdx: 3, colorsColumnIdx: 2};
       let totalFromWallets = 0;
       walletsDistribution.data.forEach(value => {
-        walletsTable.data.push([value.wallet, value.total.toString(), percentage(value.percentage)]);
+        walletsTable.data.push([walletName(value.wallet), value.total.toString(), percentage(value.percentage)]);
         totalFromWallets += value.total;
       });
       walletsTable.data.push(['Total', totalFromWallets.toString(), '']);
@@ -101,7 +101,7 @@ export default function Investments() {
       if (!walletsDistribution || !walletsDistribution.data) return;
       const tempPieData: PieChartData = { data: [], labels: [] };
       walletsDistribution.data.forEach(value => {
-        tempPieData.labels.push(value.wallet);
+        tempPieData.labels.push(walletName(value.wallet));
         tempPieData.data.push(value.total);
       });
       setWalletsDistributionPie(tempPieData);
@@ -263,7 +263,7 @@ export default function Investments() {
     const rows: string[][] = [
       ["Wallet", "Deposited", "Current Value", "Gain", "Gain %"],
       ...depositedVsValuePerWallet.map(item => [
-        item.wallet,
+        walletName(item.wallet),
         currencyFormat(item.deposited),
         currencyFormat(item.value),
         currencyFormat(item.value - item.deposited),

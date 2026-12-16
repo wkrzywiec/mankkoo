@@ -76,7 +76,7 @@ export default function Table({
 function addColorCircleColumn(data: string[][], colorsColumnIdx: number, skipFirstRow: boolean, skipLastRow: boolean): void {
     if (colorsColumnIdx === -1) return
     
-    const colorCircleIsAlreadyPresent = data[0].some(cell => cell.includes(COLOR_CIRCLE_CELL_PATTERN))
+    const colorCircleIsAlreadyPresent = data[0].some(cell => String(cell ?? "").includes(COLOR_CIRCLE_CELL_PATTERN))
     
     if (!colorCircleIsAlreadyPresent) {
         data.forEach((row, rowIndex) => {
