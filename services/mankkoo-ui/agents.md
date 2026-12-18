@@ -112,6 +112,8 @@ Use existing formatters from `utils/Formatter.ts`:
 
 - `currencyFormat(value)` — formats numbers as PLN currency.
 - `percentage(value)` — formats as percentage.
+- `profitPercentage(deposited, profit)` — Profit % from the figures, a dash when Deposited is zero or negative.
+- `profitPercentageOrDash(share)` — formats a Profit % the backend already calculated, a dash when it is `null`.
 - `iban(value)` — formats bank account numbers with spaces.
 
 ## Naming Conventions

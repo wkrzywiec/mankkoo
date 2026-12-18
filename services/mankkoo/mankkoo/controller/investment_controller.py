@@ -59,6 +59,9 @@ class InvestmentStreamResponse(Schema):
     investmentType = String()
     subtype = String()
     balance = Float()
+    deposited = Float(allow_none=True)
+    profit = Float(allow_none=True)
+    profitPercentage = Float(allow_none=True)
     units = Float(
         allow_none=True,
         metadata={
@@ -82,6 +85,44 @@ def get_all_investments(query_data):
     wallet = query_data.get("wallet")
     try:
         return investment_db.load_investments(active=active, wallet=wallet)
+    except calculation.UnknownEventType as error:
+        abort(422, message=str(error))
+
+
+class WalletProfitQuery(Schema):
+    wallet = String(required=True, metadata={"description": "Wallet label."})
+
+
+class ProfitSchema(Schema):
+    deposited = Float()
+    value = Float()
+    profit = Float()
+    profitPercentage = Float(
+        allow_none=True,
+        metadata={
+            "description": "Profit divided by Deposited, missing when Deposited is zero or negative."
+        },
+    )
+
+
+class WalletProfitResponse(Schema):
+    closed = Nested(ProfitSchema(), allow_none=True)
+    total = Nested(ProfitSchema())
+
+
+@investment_endpoints.get("/profit")
+@investment_endpoints.input(WalletProfitQuery, location="query")
+@investment_endpoints.output(WalletProfitResponse, status_code=200)
+@investment_endpoints.doc(
+    summary="Wallet Profit",
+    description=(
+        "Profit of all closed investments of a wallet (missing when it has none) and of the whole wallet. "
+        "Calculated from the events when asked for. Savings accounts are not counted."
+    ),
+)
+def get_wallet_profit(query_data):
+    try:
+        return investment_db.load_wallet_profit(query_data["wallet"])
     except calculation.UnknownEventType as error:
         abort(422, message=str(error))
 

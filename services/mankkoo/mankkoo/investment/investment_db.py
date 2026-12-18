@@ -153,11 +153,13 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
             for row in cur.fetchall():
                 units = None
                 if row[2] == "account":
-                    balance = row[4]
+                    # a savings account has no Profit
+                    balance, figures = row[4], {}
                 else:
                     # calculated only for listed streams, so others cannot fail the list
                     stream = with_events.get(row[0])
-                    balance = stream.current.current_value if stream else None
+                    profit = calculation.profit_of([stream.current] if stream else [])
+                    balance, figures = profit.value, __profit_json(profit)
                     units = stream.current.units if stream else Decimal(0)
                 result.append(
                     {
@@ -166,10 +168,37 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
                         "investmentType": row[2],
                         "subtype": row[3],
                         "balance": float(balance or 0),
+                        "deposited": figures.get("deposited"),
+                        "profit": figures.get("profit"),
+                        "profitPercentage": figures.get("profitPercentage"),
                         "units": __as_float(units),
                     }
                 )
     return sorted(result, key=lambda investment: investment["balance"], reverse=True)
+
+
+def load_wallet_profit(wallet: str) -> dict:
+    """Profit of the closed investments of a wallet and of all of them, open ones too.
+
+    Every investment of the wallet counts, also those excluded from Wealth. A savings
+    account is not an investment stream, so it has no part in it."""
+    in_wallet = [
+        s for s in load_investment_streams() if s.wallet == wallet and s.events
+    ]
+    closed = [s.current for s in in_wallet if not s.active]
+    return {
+        "closed": __profit_json(calculation.profit_of(closed)) if closed else None,
+        "total": __profit_json(calculation.profit_of(s.current for s in in_wallet)),
+    }
+
+
+def __profit_json(profit: calculation.Profit) -> dict:
+    return {
+        "deposited": __as_float(profit.deposited),
+        "value": __as_float(profit.value),
+        "profit": __as_float(profit.profit),
+        "profitPercentage": __as_float(profit.percentage),
+    }
 
 
 def load_investment_transactions(investment_id: str) -> list[dict]:

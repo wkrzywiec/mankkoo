@@ -49,7 +49,26 @@ export interface InvestmentStreamResponse {
     investmentType: string;
     subtype: string;
     balance: number;
+    // missing for a savings account, which is listed without Profit
+    deposited: number | null;
+    profit: number | null;
+    // Profit divided by Deposited, missing when Deposited is zero or negative
+    profitPercentage: number | null;
     units: number | null;     // units held, weight in grams for gold; null for a savings account
+}
+
+export interface ProfitFigures {
+    deposited: number;
+    value: number;
+    profit: number;
+    profitPercentage: number | null;
+}
+
+export interface WalletProfitResponse {
+    // sums the closed investments of the wallet, missing when it has none
+    closed: ProfitFigures | null;
+    // every investment of the wallet, open and closed; savings accounts are not counted
+    total: ProfitFigures;
 }
 
 export interface InvestmentTransaction {
