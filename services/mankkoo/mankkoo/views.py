@@ -652,7 +652,9 @@ def __deposited_and_value_by(
     key: Callable[[InvestmentStream], Hashable],
     wealth_only: bool = True,
 ) -> list[tuple]:
-    """(group, deposited, value) of investments, closed ones included, largest value first."""
+    """(group, deposited, value) of investments, closed ones included, largest value first.
+
+    `wealth_only=False` also counts the investments excluded from Wealth."""
     groups = defaultdict(list)
     for stream in __with_events(
         investments, active_only=False, wealth_only=wealth_only
@@ -724,7 +726,8 @@ def __monthly_deposited_and_value(
 ) -> list[tuple]:
     """(month, *group, deposited, value) at the end of every month that has an investment event.
 
-    Closed investments are included, so what they earned stays in the history."""
+    Closed investments are included, so what they earned stays in the history.
+    `wealth_only=False` also counts the investments excluded from Wealth."""
     # a stream without events is listed with nothing in it
     streams = [s for s in investments if s.in_wealth or not wealth_only]
     months = sorted({event.month for s in streams for event in s.events})
