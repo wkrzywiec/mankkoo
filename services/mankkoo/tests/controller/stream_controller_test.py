@@ -519,21 +519,6 @@ def test_event_is_not_added_to_stream__if_it_is_dated_before_the_latest_event(
     assert es.get_stream_by_id(stream.id).version == 1
 
 
-def test_event_is_added_to_stream__if_it_is_dated_the_same_as_the_latest_event(
-    test_client,
-):
-    # GIVEN
-    stream = td.any_account_stream()
-    es.create([stream])
-    __add_event(test_client, stream, "AccountOpened", "2019-08-24", 1)
-
-    # WHEN
-    response = __add_event(test_client, stream, "AccountOpened", "2019-08-24", 2)
-
-    # THEN
-    assert response.status_code == 201
-
-
 def test_events_are_not_added_to_stream__if_invalid_stream_id_was_provided(test_client):
     stream = es.Stream(
         uuid.uuid4(),

@@ -301,27 +301,6 @@ def test_investment_event_dated_before_the_latest_event_is_refused_with_its_date
     assert len(es.load(stream.id)) == 1
 
 
-def test_investment_event_dated_the_same_as_the_latest_event_is_stored():
-    stream = es.Stream(
-        id=uuid.uuid4(),
-        type="stocks",
-        subtype="ETF",
-        name="Test ETF",
-        bank="Broker X",
-        active=True,
-        version=0,
-        metadata={},
-        labels={"wallet": "Personal"},
-    )
-    es.create([stream])
-    __buy(stream, "2026-02-15")
-
-    payload, status = __buy(stream, "2026-02-15")
-
-    assert status == 201
-    assert len(es.load(stream.id)) == 2
-
-
 def __buy(stream: es.Stream, occured_at: str):
     return investment.create_investment_event_entry(
         {

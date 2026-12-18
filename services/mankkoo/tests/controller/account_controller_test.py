@@ -173,8 +173,4 @@ def test_import_is_refused_with_the_latest_date__if_the_file_has_older_operation
     payload = response.get_json()
     assert payload["result"] == "Failure"
     assert "2021-03-03" in payload["details"]
-    assert stream_version(stream.id) == 1
-
-
-def stream_version(stream_id) -> int:
-    return es.get_stream_by_id(stream_id).version
+    assert es.get_stream_by_id(stream.id).version == 1
