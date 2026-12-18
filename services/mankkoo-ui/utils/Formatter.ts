@@ -30,7 +30,7 @@ export function profitPercentage(deposited: number, profit: number): string {
   return deposited > 0 ? percentage(profit / deposited) : NO_PROFIT_PERCENTAGE;
 }
 
-export function profitPercentageOf(share: number | null): string {
+export function profitPercentageOrDash(share: number | null): string {
   return share === null ? NO_PROFIT_PERCENTAGE : percentage(share);
 }
 

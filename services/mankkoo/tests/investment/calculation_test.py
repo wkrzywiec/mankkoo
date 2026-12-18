@@ -484,12 +484,6 @@ def test_profit_of_sums_deposited_value_and_profit_of_investments():
     assert result.percentage == Decimal("0.2667")
 
 
-def test_profit_of_gives_profit_percentage_as_a_share_of_deposited():
-    result = _profit_of([bought(200, 200, 2), priced(250)])
-
-    assert result.percentage == Decimal("0.25")
-
-
 @pytest.mark.parametrize("money_received", [1000, 1200])
 def test_profit_percentage_is_missing_when_deposited_is_zero_or_negative(
     money_received,

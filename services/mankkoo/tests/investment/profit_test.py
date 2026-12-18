@@ -1,18 +1,11 @@
 """Profit of each investment and of a wallet, as the wallet tabs of the Investments page read it (#116)."""
 
-import uuid
 from datetime import datetime
 
 import pytest
 
+import mankkoo.data_for_test as td
 import mankkoo.event_store as es
-
-
-def _stream(type, subtype, name, wallet, active=True, include_in_wealth=True):
-    labels = {"wallet": wallet}
-    if not include_in_wealth:
-        labels["include_in_wealth"] = "false"
-    return es.Stream(uuid.uuid4(), type, subtype, name, "Bank", active, 0, {}, labels)
 
 
 def _events(stream, *entries):
@@ -41,13 +34,19 @@ def _sold(total, units, day=25):
 @pytest.fixture
 def wallet(test_client):
     """Wallet IKE with open, sold out, closed and excluded investments, a savings account, and a wallet next to it."""
-    grown = _stream("stocks", "ETF", "Grown ETF", "IKE")
-    sold_out = _stream("stocks", "ETF", "Sold out ETF", "IKE")
-    closed_sold = _stream("stocks", "ETF", "Closed sold ETF", "IKE", active=False)
-    closed_held = _stream("stocks", "ETF", "Closed held ETF", "IKE", active=False)
-    excluded = _stream("stocks", "ETF", "Excluded ETF", "IKE", include_in_wealth=False)
-    savings = _stream("account", "savings", "Savings", "IKE")
-    other = _stream("stocks", "ETF", "Other wallet ETF", "Other")
+    grown = td.any_stream("stocks", "ETF", "Grown ETF", wallet="IKE")
+    sold_out = td.any_stream("stocks", "ETF", "Sold out ETF", wallet="IKE")
+    closed_sold = td.any_stream(
+        "stocks", "ETF", "Closed sold ETF", wallet="IKE", active=False
+    )
+    closed_held = td.any_stream(
+        "stocks", "ETF", "Closed held ETF", wallet="IKE", active=False
+    )
+    excluded = td.any_stream(
+        "stocks", "ETF", "Excluded ETF", wallet="IKE", include_in_wealth=False
+    )
+    savings = td.any_stream("account", "savings", "Savings", wallet="IKE")
+    other = td.any_stream("stocks", "ETF", "Other wallet ETF", wallet="Other")
     es.create([grown, sold_out, closed_sold, closed_held, excluded, savings, other])
     es.store(
         [
@@ -159,7 +158,7 @@ def test_a_wallet_without_closed_investments_has_no_closed_row(wallet):
 def test_profit_percentage_of_the_wallet_is_missing_when_deposited_is_not_positive(
     test_client,
 ):
-    stream = _stream("stocks", "ETF", "Sold out ETF", "Sold")
+    stream = td.any_stream("stocks", "ETF", "Sold out ETF", wallet="Sold")
     es.create([stream])
     es.store(_events(stream, _bought(500, 5), _sold(700, 5)))
 

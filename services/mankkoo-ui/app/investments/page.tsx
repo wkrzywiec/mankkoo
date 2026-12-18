@@ -7,7 +7,7 @@ import Indicator from "@/components/elements/Indicator";
 import TileHeader from "@/components/elements/TileHeader";
 import PieChart, { PieChartData } from "@/components/charts/Piechart";
 import TabList from "@/components/elements/TabList";
-import { currencyFormat, percentage, profitPercentage, profitPercentageOf, walletName } from "@/utils/Formatter";
+import { currencyFormat, percentage, profitPercentage, profitPercentageOrDash, walletName } from "@/utils/Formatter";
 import { useInvestmentsData } from "./useInvestmentsData";
 import { TableData } from "@/components/charts/Table";
 import Loader from "@/components/elements/Loader";
@@ -121,7 +121,7 @@ export default function Investments() {
     const profitRow = (label: string, figures: ProfitFigures) => [
       label, "", "",
       currencyFormat(figures.deposited), currencyFormat(figures.value), currencyFormat(figures.profit),
-      profitPercentageOf(figures.profitPercentage),
+      profitPercentageOrDash(figures.profitPercentage),
     ];
     return {
       hasHeader: true,
@@ -132,7 +132,7 @@ export default function Investments() {
         ["Name", "Type", "Subtype", "Deposited", "Current Value", "Profit", "Profit %"],
         ...(investmentsInWallet ?? []).map(inv => [
           inv.name, inv.investmentType, inv.subtype,
-          moneyOrDash(inv.deposited), currencyFormat(inv.balance), moneyOrDash(inv.profit), profitPercentageOf(inv.profitPercentage),
+          moneyOrDash(inv.deposited), currencyFormat(inv.balance), moneyOrDash(inv.profit), profitPercentageOrDash(inv.profitPercentage),
         ]),
         ...(walletProfit?.closed ? [profitRow("Closed investments", walletProfit.closed)] : []),
         ...(walletProfit ? [profitRow("Total", walletProfit.total)] : []),
