@@ -11,6 +11,9 @@ from mankkoo.stream.stream_db import Event, Stream, StreamsQueryResult
 
 stream_endpoints = APIBlueprint("stream_endpoints", __name__, tag="Stream")
 
+# their events are recorded in the investment form, which works out the figures saved with them
+INVESTMENT_STREAM_TYPES = ("investment", "stocks")
+
 
 class CreateStream(Schema):
     type = String(required=True)
@@ -152,6 +155,15 @@ def add_event(stream_id, json_data):
             message=f"Failed to add an event. There is no stream with the id: '{stream_id}'",
         )
 
+    if stream.type in INVESTMENT_STREAM_TYPES:
+        abort(
+            400,
+            message=(
+                "Failed to add an event. Events of investments are recorded in the investment form "
+                "on the Investments page."
+            ),
+        )
+
     data = body["data"]
     if operation.is_operation(stream.type, body["type"]):
         previous_balance = account_db.get_account_balance(stream_id)
@@ -188,6 +200,43 @@ def events_for_stream(stream_id):
 
     events = database.load_events_for_stream(stream_id)
     return events
+
+
+class RemoveEventsResult(Schema):
+    removed = Integer()
+
+
+@stream_endpoints.route("/<stream_id>/events/<int:version>", methods=["DELETE"])
+@stream_endpoints.output(RemoveEventsResult, status_code=200)
+@stream_endpoints.doc(
+    summary="Remove events",
+    description="Soft-delete the event of the given version and every later event of the stream. "
+    "The removed events disappear from the app, but their rows stay in the database. "
+    "The next event added to the stream reuses the removed version. Returns the number of removed events.",
+    responses={404: "There is no such stream, or it has no event of the given version"},
+)
+def remove_events(stream_id, version):
+    log.info(
+        f"Received request to remove events from the version {version} of the '{stream_id}' stream..."
+    )
+
+    stream = es.get_stream_by_id(stream_id)
+    if stream is None:
+        abort(
+            404,
+            message=f"Failed to remove events. There is no stream with the id: '{stream_id}'",
+        )
+
+    removed = es.remove_events_from(stream.id, version)
+    if removed == 0:
+        abort(
+            404,
+            message=f"Failed to remove events. The '{stream_id}' stream has no event with the version {version}",
+        )
+
+    result = RemoveEventsResult()
+    result.removed = removed
+    return result
 
 
 class UpdateStream(Schema):

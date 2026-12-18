@@ -75,7 +75,7 @@ def load_investment_streams() -> list[InvestmentStream]:
         date_trunc('month', e.occured_at)::date,
         CASE WHEN e.occured_at <= e.occured_at::date THEN e.occured_at::date ELSE e.occured_at::date + 1 END
     FROM streams s
-    LEFT JOIN events e ON e.stream_id = s.id
+    LEFT JOIN events e ON e.stream_id = s.id AND e.removed_at IS NULL
     WHERE s.type IN ('investment', 'stocks')
     ORDER BY s.id, e.version;
     """
@@ -140,7 +140,7 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
         subtype,
         (e.data->>'balance')::numeric AS balance
     FROM streams s
-    LEFT JOIN events e ON e.stream_id = s.id AND e.version = s.version AND s.type = 'account'
+    LEFT JOIN events e ON e.stream_id = s.id AND e.version = s.version AND s.type = 'account' AND e.removed_at IS NULL
     {where_clause};
     """
 
@@ -151,6 +151,7 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
         with conn.cursor() as cur:
             cur.execute(query)
             for row in cur.fetchall():
+                units = None
                 if row[2] == "account":
                     # a savings account has no Profit
                     balance, figures = row[4], {}
@@ -159,6 +160,7 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
                     stream = with_events.get(row[0])
                     profit = calculation.profit_of([stream.current] if stream else [])
                     balance, figures = profit.value, __profit_json(profit)
+                    units = stream.current.units if stream else Decimal(0)
                 result.append(
                     {
                         "id": str(row[0]),
@@ -169,6 +171,7 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
                         "deposited": figures.get("deposited"),
                         "profit": figures.get("profit"),
                         "profitPercentage": figures.get("profitPercentage"),
+                        "units": __as_float(units),
                     }
                 )
     return sorted(result, key=lambda investment: investment["balance"], reverse=True)
@@ -208,7 +211,7 @@ def load_investment_transactions(investment_id: str) -> list[dict]:
             s.type
         FROM events e
         JOIN streams s ON e.stream_id = s.id
-        WHERE e.stream_id = %s
+        WHERE e.stream_id = %s AND e.removed_at IS NULL
         ORDER BY e.version;
     """
 

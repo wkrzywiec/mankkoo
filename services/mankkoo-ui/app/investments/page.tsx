@@ -208,7 +208,7 @@ export default function Investments() {
 
   const canSelectedInvestmentAcceptEvents = useMemo(() => {
     if (!selectedInvestment) return false;
-    return ["ETF", "treasury_bonds"].includes(selectedInvestment.subtype);
+    return ["ETF", "treasury_bonds", "gold"].includes(selectedInvestment.subtype);
   }, [selectedInvestment]);
 
   useEffect(() => {

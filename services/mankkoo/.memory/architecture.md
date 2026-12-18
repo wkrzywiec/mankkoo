@@ -42,7 +42,7 @@ Three tables created by `database.py:init_db()` on startup (no migration tool):
 | Table | Key Columns |
 |---|---|
 | `streams` | `id UUID`, `type TEXT`, `subtype TEXT`, `name TEXT`, `active BOOLEAN`, `version BIGINT`, `metadata JSONB`, `labels JSONB` |
-| `events` | `id UUID`, `stream_id UUID`, `type TEXT`, `data JSONB`, `version BIGINT`, `occured_at TIMESTAMPTZ`, `added_at TIMESTAMPTZ`; `UNIQUE(stream_id, version)` |
+| `events` | `id UUID`, `stream_id UUID`, `type TEXT`, `data JSONB`, `version BIGINT`, `occured_at TIMESTAMPTZ`, `added_at TIMESTAMPTZ`, `removed_at TIMESTAMPTZ` (set when the event is removed); unique `(stream_id, version)` among events with `removed_at IS NULL` |
 | `views` | `name TEXT`, `payload JSONB` |
 
 ## Event Sourcing Pattern
@@ -61,6 +61,12 @@ event = es.Event(
 )
 es.store([event])
 ```
+
+## Removing Events
+
+`DELETE /api/streams/{stream_id}/events/{version}` soft-deletes that event and every later one (`es.remove_events_from`). Nothing is physically deleted and there is no restore in the app. The stream version goes back to `version - 1`, so the next event reuses the removed version; this is why only live events are unique per version. The same transaction sends `pg_notify('events_added', <oldest removed date>)`, so the views are recomputed. Removing version 1 leaves a stream with no live events: loaders return nothing for it (`es.load_latest_event_id` returns `None`).
+
+Every query on `events` must filter `removed_at IS NULL`, joins on `e.version = s.version` included: a removed and a live event can share a version.
 
 ## Views System
 

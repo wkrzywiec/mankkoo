@@ -54,6 +54,7 @@ export interface InvestmentStreamResponse {
     profit: number | null;
     // Profit divided by Deposited, missing when Deposited is zero or negative
     profitPercentage: number | null;
+    units: number | null;     // units held, weight in grams for gold; null for a savings account
 }
 
 export interface ProfitFigures {
@@ -84,8 +85,11 @@ export interface CreateInvestmentEventRequest {
     streamId: string;
     eventType: "buy" | "sell" | "price_update";
     occuredAt: string;        // ISO 8601 date string (YYYY-MM-DD)
-    units?: number;           // Required for buy/sell
-    totalValue: number;       // Required for all events (price_update uses it to derive unit price)
+    units?: number;           // Required for buy/sell (weight in grams for gold)
+    totalValue?: number;      // Required for buy/sell
+    pricePerUnit?: number;    // Required for price_update (per gram for gold); the value is worked out from the units held
+    counterparty?: string;    // Gold only, optional: seller of a purchase or buyer of a sale
+    goldSource?: string;      // Gold only, optional
     comment?: string;
 }
 

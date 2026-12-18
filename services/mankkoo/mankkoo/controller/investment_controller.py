@@ -62,6 +62,12 @@ class InvestmentStreamResponse(Schema):
     deposited = Float(allow_none=True)
     profit = Float(allow_none=True)
     profitPercentage = Float(allow_none=True)
+    units = Float(
+        allow_none=True,
+        metadata={
+            "description": "Units held, weight in grams for gold; null for a savings account"
+        },
+    )
 
 
 @investment_endpoints.route("")
@@ -162,13 +168,31 @@ class InvestmentEventRequest(Schema):
     )
     units = Float(
         required=False,
-        metadata={"description": "Number of units (required for buy/sell)"},
+        metadata={
+            "description": "Number of units, weight in grams for gold (required for buy/sell)"
+        },
     )
     totalValue = Float(
-        required=True,
+        required=False,
         metadata={
-            "description": "Total value in PLN (required for buy/sell and price_update)"
+            "description": "Total money paid or received in PLN (required for buy/sell)"
         },
+    )
+    pricePerUnit = Float(
+        required=False,
+        metadata={
+            "description": "New price per unit, per gram for gold, in PLN (required for price_update)"
+        },
+    )
+    counterparty = String(
+        required=False,
+        metadata={
+            "description": "Seller of a gold purchase or buyer of a gold sale (optional, gold only)"
+        },
+    )
+    goldSource = String(
+        required=False,
+        metadata={"description": "Where the gold comes from (optional, gold only)"},
     )
     comment = String(
         required=False, load_default="", metadata={"description": "Optional comment"}
@@ -187,7 +211,10 @@ class InvestmentEventResponse(Schema):
 @investment_endpoints.output(InvestmentEventResponse, status_code=201)
 @investment_endpoints.doc(
     summary="Create Investment Event",
-    description="Create a new investment event (buy, sell, or price update) for a stream",
+    description=(
+        "Create a new investment event (buy, sell, or price update) for a stream. "
+        "A price update is entered as a price per unit and its value is worked out from the units held."
+    ),
 )
 def create_investment_event(json_data):
     return create_investment_event_entry(json_data)

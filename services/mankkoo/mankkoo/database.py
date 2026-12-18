@@ -71,10 +71,18 @@ def init_db():
             version         BIGINT                    NOT NULL,
             occured_at      timestamp with time zone  NOT NULL,
             added_at        timestamp with time zone  NOT NULL    default (now()),
+            removed_at      timestamp with time zone,
 
-            FOREIGN KEY(stream_id) REFERENCES streams(id),
-            CONSTRAINT events_stream_and_version UNIQUE(stream_id, version)
+            FOREIGN KEY(stream_id) REFERENCES streams(id)
         );
+
+        -- databases created before events could be removed get the same shape as new ones
+        ALTER TABLE events ADD COLUMN IF NOT EXISTS removed_at timestamp with time zone;
+        ALTER TABLE events DROP CONSTRAINT IF EXISTS events_stream_and_version;
+
+        -- a removed event keeps its version, so only live events must have unique ones
+        CREATE UNIQUE INDEX IF NOT EXISTS events_live_stream_and_version
+            ON events (stream_id, version) WHERE removed_at IS NULL;
 
         CREATE TABLE IF NOT EXISTS views
         (

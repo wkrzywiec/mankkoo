@@ -74,6 +74,7 @@ tests/
 
 - **Never INSERT into `events` directly.** Always use `es.store([event])`, which calls the `append_event()` PostgreSQL function.
 - **Never UPDATE an event.** To correct data, append a new correcting event.
+- **Never DELETE an event.** A removal is a soft delete: `es.remove_events_from(stream_id, version)` sets `removed_at` on that event and every later one, rewinds `streams.version` to `version - 1` and notifies the views listener. Every query on `events` must filter `removed_at IS NULL`.
 - **Version must be sequential per stream.** Always read `stream.version` first, then set `event.version = stream.version + 1`.
 - The `append_event` DB function handles optimistic concurrency — it will raise if the version is wrong.
 
@@ -94,17 +95,17 @@ es.store([event])
 
 ## Database Schema
 
-Three tables (created by `database.py:init_db()` on startup — no migration tool):
+Three tables (created by `database.py:init_db()` on startup — no migration tool, so a schema change is an idempotent statement in `init_db()`, such as `ADD COLUMN IF NOT EXISTS`, which migrates an existing database on the next restart; take a `backup/` dump first):
 
 | Table | Purpose |
 |---|---|
 | `streams` | Financial entities (accounts, investments, stocks, retirement) |
-| `events` | Append-only event log; `UNIQUE(stream_id, version)` |
+| `events` | Append-only event log; unique `(stream_id, version)` among live events (`removed_at IS NULL`) |
 | `views` | Pre-computed JSONB blobs for fast API responses |
 
 Key columns on `streams`: `id UUID`, `type TEXT`, `subtype TEXT`, `name TEXT`, `active BOOLEAN`, `version BIGINT`, `metadata JSONB`, `labels JSONB`.
 
-Key columns on `events`: `id UUID`, `stream_id UUID`, `type TEXT`, `data JSONB`, `version BIGINT`, `occured_at TIMESTAMPTZ`, `added_at TIMESTAMPTZ`.
+Key columns on `events`: `id UUID`, `stream_id UUID`, `type TEXT`, `data JSONB`, `version BIGINT`, `occured_at TIMESTAMPTZ`, `added_at TIMESTAMPTZ`, `removed_at TIMESTAMPTZ` (NULL for live events).
 
 ## Views System
 
@@ -157,6 +158,8 @@ WHERE (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 't
 ### Investment event types
 
 Every event type of an `investment` or `stocks` stream is listed in `mankkoo/investment/calculation.py` as a purchase, sale or price update. An unlisted type raises `UnknownEventType`, so add new types there first.
+
+Investment events are recorded only through the investment form (`POST /api/investments/events`); `POST /api/streams/<id>/events` refuses them. The form supports `ETF`, `treasury_bonds` and `gold`, and `calculation.record` decides the stored fields. A price update is entered as `pricePerUnit` and its value (`balance`) is worked out from the units held; gold uses `weight`, `totalWeight` and `unitPrice`. Term deposit and investment fund types stay listed so that stored events remain readable, but nothing records new ones.
 
 ## Environment & Config
 
