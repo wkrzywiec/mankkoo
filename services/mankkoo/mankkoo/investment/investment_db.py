@@ -151,12 +151,14 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
         with conn.cursor() as cur:
             cur.execute(query)
             for row in cur.fetchall():
+                units = None
                 if row[2] == "account":
                     balance = row[4]
                 else:
                     # calculated only for listed streams, so others cannot fail the list
                     stream = with_events.get(row[0])
                     balance = stream.current.current_value if stream else None
+                    units = stream.current.units if stream else Decimal(0)
                 result.append(
                     {
                         "id": str(row[0]),
@@ -164,6 +166,7 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
                         "investmentType": row[2],
                         "subtype": row[3],
                         "balance": float(balance or 0),
+                        "units": __as_float(units),
                     }
                 )
     return sorted(result, key=lambda investment: investment["balance"], reverse=True)

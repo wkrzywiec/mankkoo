@@ -11,6 +11,9 @@ from mankkoo.stream.stream_db import Event, Stream, StreamsQueryResult
 
 stream_endpoints = APIBlueprint("stream_endpoints", __name__, tag="Stream")
 
+# their events are recorded in the investment form, which works out the figures saved with them
+INVESTMENT_STREAM_TYPES = ("investment", "stocks")
+
 
 class CreateStream(Schema):
     type = String(required=True)
@@ -150,6 +153,15 @@ def add_event(stream_id, json_data):
         abort(
             404,
             message=f"Failed to add an event. There is no stream with the id: '{stream_id}'",
+        )
+
+    if stream.type in INVESTMENT_STREAM_TYPES:
+        abort(
+            400,
+            message=(
+                "Failed to add an event. Events of investments are recorded in the investment form "
+                "on the Investments page."
+            ),
         )
 
     data = body["data"]
