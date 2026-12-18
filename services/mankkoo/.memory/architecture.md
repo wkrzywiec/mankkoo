@@ -106,8 +106,9 @@ SQL filter in wealth views:
 WHERE (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 'true')
 ```
 
-Wealth views: `main-indicators`, `current-savings-distribution`, `total-history-per-day`, `investment-indicators`, `investment-types-distribution`.
-Composition views (always all): `investment-wallets-distribution`, `investment-types-distribution-per-wallet`.
+Wealth views: `main-indicators`, `current-savings-distribution`, `total-history-per-day`, `investment-indicators`, `investment-types-distribution`, `investment-deposited-vs-value`, `investment-deposited-vs-value-history`.
+Composition views (always all): `investment-wallets-distribution`, `investment-types-distribution-per-wallet`, `investment-deposited-vs-value-per-wallet`, `investment-deposited-vs-value-history-per-wallet`, `investment-deposited-vs-value-history-by-type-per-wallet`.
+Closed investments (inactive, or with nothing left) count in the deposited-vs-value views, so profit already earned stays in Profit.
 
 ## API (Controllers)
 

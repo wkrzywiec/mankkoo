@@ -243,11 +243,14 @@ def test_deposited_vs_value(portfolio):
         {"type": "Treasury Bonds", "deposited": 1050, "value": 1100},
         # half the gold is sold; its saved balance says 1200
         {"type": "Gold", "deposited": 800, "value": 1000},
-        {"type": "Etf", "deposited": 400, "value": 900},
+        # the inactive ETF (70) counts, the one excluded from Wealth (300) does not
+        {"type": "Etf", "deposited": 470, "value": 970},
     ]
+    # a wallet covers every investment in it, inactive and excluded ones too
     assert views.load_view(views.investment_deposited_vs_value_per_wallet_key) == [
+        {"wallet": "IKE", "deposited": 1200, "value": 1750},
         {"wallet": "Personal", "deposited": 1350, "value": 1550},
-        {"wallet": "IKE", "deposited": 900, "value": 1450},
+        {"wallet": "Old", "deposited": 70, "value": 70},
     ]
 
 
@@ -257,18 +260,21 @@ def _series(deposited, value):
 
 MONTHS = ["2024-01", "2024-02", "2024-03"]
 NOTHING = _series([0, 0, 0], [0, 0, 0])
-EVERYTHING = _series([4050, 4050, 2250], [4050, 4550, 3000])
+# every investment in Wealth, the inactive ETF (70) included
+IN_WEALTH = _series([4120, 4120, 2320], [4120, 4620, 3070])
+# ... and the ETF excluded from Wealth (300)
+EVERYTHING = _series([4420, 4420, 2620], [4420, 4920, 3370])
 
 
 def test_deposited_vs_value_history(portfolio):
     assert _updated_view(views.investment_deposited_vs_value_history_key) == {
         "dates": MONTHS,
         "types": {
-            "Etf": _series([1000, 1000, 400], [1000, 1500, 900]),
+            "Etf": _series([1070, 1070, 470], [1070, 1570, 970]),
             "Gold": _series([2000, 2000, 800], [2000, 2000, 1000]),
             "Real Estate": NOTHING,
             "Treasury Bonds": _series([1050, 1050, 1050], [1050, 1050, 1100]),
-            "total": EVERYTHING,
+            "total": IN_WEALTH,
         },
     }
     assert views.load_view(
@@ -277,7 +283,8 @@ def test_deposited_vs_value_history(portfolio):
         "dates": MONTHS,
         "wallets": {
             "Empty": NOTHING,
-            "IKE": _series([1500, 1500, 900], [1500, 2000, 1450]),
+            "IKE": _series([1800, 1800, 1200], [1800, 2300, 1750]),
+            "Old": _series([70, 70, 70], [70, 70, 70]),
             "Personal": _series([2550, 2550, 1350], [2550, 2550, 1550]),
             "total": EVERYTHING,
         },
@@ -289,9 +296,13 @@ def test_deposited_vs_value_history(portfolio):
         "wallets": {
             "Empty": {"Real Estate": NOTHING, "total": NOTHING},
             "IKE": {
-                "Etf": _series([1000, 1000, 400], [1000, 1500, 900]),
+                "Etf": _series([1300, 1300, 700], [1300, 1800, 1200]),
                 "Treasury Bonds": _series([500, 500, 500], [500, 500, 550]),
-                "total": _series([1500, 1500, 900], [1500, 2000, 1450]),
+                "total": _series([1800, 1800, 1200], [1800, 2300, 1750]),
+            },
+            "Old": {
+                "Etf": _series([70, 70, 70], [70, 70, 70]),
+                "total": _series([70, 70, 70], [70, 70, 70]),
             },
             "Personal": {
                 "Gold": _series([2000, 2000, 800], [2000, 2000, 1000]),

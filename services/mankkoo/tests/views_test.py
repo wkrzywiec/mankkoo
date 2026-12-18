@@ -1660,3 +1660,235 @@ def test_deposited_vs_value_history_per_wallet_two_wallets():
         )
 
     __wait_for_condition(history_per_wallet_has_both_wallets, timeout=10, interval=1)
+
+
+# ── Profit counts closed and excluded investments ────────────────────────────
+
+
+def __investment_stream(
+    subtype,
+    events,
+    stream_type="stocks",
+    wallet="IKE",
+    active=True,
+    include_in_wealth=None,
+):
+    """Stored stream of the given events: (day, event type, data) in version order."""
+    stream = dt.any_stream(
+        stream_type=stream_type,
+        stream_subtype=subtype,
+        wallet=wallet,
+        active=active,
+        include_in_wealth=include_in_wealth,
+    )
+    stored = [
+        es.Event(
+            stream_type=stream_type,
+            stream_id=stream.id,
+            event_type=event_type,
+            data={"currency": "PLN", **data},
+            occured_at=datetime.strptime(day, "%d-%m-%Y"),
+            version=version,
+        )
+        for version, (day, event_type, data) in enumerate(events, start=1)
+    ]
+    es.create([stream])
+    es.store(stored)
+    return stream
+
+
+def __bought(day, units, money):
+    return (day, "ETFBought", {"units": units, "totalValue": money})
+
+
+def __sold(day, units, money):
+    return (day, "ETFSold", {"units": units, "totalValue": money})
+
+
+def test_deposited_vs_value_by_type_counts_a_closed_investment():
+    # GIVEN: a closed ETF that earned 2000 and an open one
+    __investment_stream(
+        "ETF",
+        [__bought("01-01-2023", 10, 10000), __sold("01-03-2023", 10, 12000)],
+        active=False,
+    )
+    __investment_stream("ETF", [__bought("01-02-2023", 5, 5000)])
+
+    # WHEN
+    views.update_views(date(2023, 1, 1))
+
+    # THEN: the closed one has Deposited -2000 and nothing left, so Profit 2000 stays
+    assert views.load_view(views.investment_deposited_vs_value_key) == [
+        {"type": "Etf", "deposited": 3000, "value": 5000}
+    ]
+
+
+def __priced(day, total):
+    return (day, "ETFPriced", {"balance": total})
+
+
+def test_deposited_vs_value_per_wallet_counts_closed_and_excluded_investments():
+    # GIVEN: wallet IKE holds an open ETF and a closed one that earned 500,
+    # wallet IKO holds an ETF excluded from Wealth that earned 2000
+    __investment_stream("ETF", [__bought("01-01-2023", 5, 5000)], wallet="IKE")
+    __investment_stream(
+        "ETF",
+        [__bought("01-01-2023", 1, 1000), __sold("01-03-2023", 1, 1500)],
+        wallet="IKE",
+        active=False,
+    )
+    __investment_stream(
+        "ETF",
+        [__bought("01-01-2023", 4, 4000), __priced("01-02-2023", 6000)],
+        wallet="IKO",
+        include_in_wealth=False,
+    )
+
+    # WHEN
+    views.update_views(date(2023, 1, 1))
+
+    # THEN: a wallet's Profit covers all of its investments (largest value first)
+    assert views.load_view(views.investment_deposited_vs_value_per_wallet_key) == [
+        {"wallet": "IKO", "deposited": 4000, "value": 6000},
+        {"wallet": "IKE", "deposited": 4500, "value": 5000},
+    ]
+
+
+def test_deposited_vs_value_history_counts_a_closed_investment_but_not_an_excluded_one():
+    # GIVEN: an ETF closed in March, an open one and one excluded from Wealth
+    __investment_stream(
+        "ETF",
+        [__bought("15-01-2023", 10, 10000), __sold("15-03-2023", 10, 12000)],
+        active=False,
+    )
+    __investment_stream("ETF", [__bought("15-02-2023", 5, 5000)])
+    __investment_stream(
+        "ETF", [__bought("15-02-2023", 1, 700)], include_in_wealth=False
+    )
+
+    # WHEN
+    views.update_views(date(2023, 1, 1))
+
+    # THEN: what the closed one earned stays in the history after it is closed
+    etf = {"deposited": [10000, 15000, 3000], "value": [10000, 15000, 5000]}
+    assert views.load_view(views.investment_deposited_vs_value_history_key) == {
+        "dates": ["2023-01", "2023-02", "2023-03"],
+        "types": {"Etf": etf, "total": etf},
+    }
+
+
+def __wallet_history_streams():
+    """IKE holds an ETF closed in March, IKO one excluded from Wealth that earned 1000."""
+    __investment_stream(
+        "ETF",
+        [__bought("15-01-2023", 1, 1000), __sold("15-03-2023", 1, 1500)],
+        wallet="IKE",
+        active=False,
+    )
+    __investment_stream(
+        "ETF",
+        [__bought("15-02-2023", 4, 4000), __priced("15-03-2023", 5000)],
+        wallet="IKO",
+        include_in_wealth=False,
+    )
+
+
+def test_deposited_vs_value_history_per_wallet_counts_closed_and_excluded_investments():
+    # GIVEN
+    __wallet_history_streams()
+
+    # WHEN
+    views.update_views(date(2023, 1, 1))
+
+    # THEN
+    assert views.load_view(
+        views.investment_deposited_vs_value_history_per_wallet_key
+    ) == {
+        "dates": ["2023-01", "2023-02", "2023-03"],
+        "wallets": {
+            "IKE": {"deposited": [1000, 1000, -500], "value": [1000, 1000, 0]},
+            "IKO": {"deposited": [0, 4000, 4000], "value": [0, 4000, 5000]},
+            "total": {"deposited": [1000, 5000, 3500], "value": [1000, 5000, 5000]},
+        },
+    }
+
+
+def test_deposited_vs_value_history_by_type_per_wallet_counts_closed_and_excluded_investments():
+    # GIVEN
+    __wallet_history_streams()
+
+    # WHEN
+    views.update_views(date(2023, 1, 1))
+
+    # THEN
+    ike = {"deposited": [1000, 1000, -500], "value": [1000, 1000, 0]}
+    iko = {"deposited": [0, 4000, 4000], "value": [0, 4000, 5000]}
+    assert views.load_view(
+        views.investment_deposited_vs_value_history_by_type_per_wallet_key
+    ) == {
+        "dates": ["2023-01", "2023-02", "2023-03"],
+        "wallets": {
+            "IKE": {"Etf": ike, "total": ike},
+            "IKO": {"Etf": iko, "total": iko},
+        },
+    }
+
+
+def test_deposited_vs_value_counts_term_deposit_and_investment_fund_events():
+    # GIVEN: a term deposit that paid 5200 for 5000, and a fund bought for 2000
+    __investment_stream(
+        "deposit",
+        [
+            ("01-01-2023", "TermDepositOpened", {"amount": 5000, "balance": 5000}),
+            ("01-03-2023", "TermDepositFinished", {"amount": 5200, "balance": 0}),
+        ],
+        stream_type="investment",
+    )
+    __investment_stream(
+        "investment_fund",
+        [("01-02-2023", "InvestmentFundBought", {"totalValue": 2000, "balance": 2000})],
+        stream_type="investment",
+    )
+
+    # WHEN
+    views.update_views(date(2023, 1, 1))
+
+    # THEN: the deposit's 200 interest is its Profit
+    assert views.load_view(views.investment_deposited_vs_value_key) == [
+        {"type": "Investment Fund", "deposited": 2000, "value": 2000},
+        {"type": "Deposit", "deposited": -200, "value": 0},
+    ]
+
+
+def test_wallet_profits_add_up_to_overall_profit_without_excluded_investments():
+    # GIVEN: two wallets with a closed ETF, an open one and one excluded from Wealth
+    __investment_stream(
+        "ETF",
+        [__bought("01-01-2023", 10, 10000), __sold("01-03-2023", 10, 12000)],
+        wallet="IKE",
+        active=False,
+    )
+    __investment_stream(
+        "ETF",
+        [__bought("01-01-2023", 5, 5000), __priced("01-02-2023", 5500)],
+        wallet="IKE",
+    )
+    __investment_stream(
+        "ETF",
+        [__bought("01-01-2023", 4, 4000), __priced("01-02-2023", 6000)],
+        wallet="IKO",
+        include_in_wealth=False,
+    )
+
+    # WHEN
+    views.update_views(date(2023, 1, 1))
+
+    # THEN: IKE earned 2000 + 500, IKO 2000; overall Profit leaves IKO's out
+    [overall] = views.load_view(views.investment_deposited_vs_value_key)
+    wallets = {
+        w["wallet"]: w
+        for w in views.load_view(views.investment_deposited_vs_value_per_wallet_key)
+    }
+    assert overall["value"] - overall["deposited"] == 2500
+    assert wallets["IKE"]["value"] - wallets["IKE"]["deposited"] == 2500
+    assert wallets["IKO"]["value"] - wallets["IKO"]["deposited"] == 2000
