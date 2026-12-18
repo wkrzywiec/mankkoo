@@ -47,7 +47,7 @@ export function useGetHttp<Type>(apiPath: string, enabled: boolean=true): {isFet
     }
 }
 
-export function postJson(apiPath: string, body: {[key: string]: any}, successMsg?: string, failureMsg?: string, onSuccess?: () => void) {
+export function postJson(apiPath: string, body: {[key: string]: unknown}, successMsg?: string, failureMsg?: string, onSuccess?: () => void) {
 
     axios.post(`${API_BASE}/${apiPath.replace(/^\//, '')}`,
         body,
