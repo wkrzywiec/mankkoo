@@ -18,6 +18,7 @@ class CreateStream(Schema):
     bank = String(required=False)
     name = String(required=True)
     metadata = Mapping()
+    labels = Mapping()
 
 
 class CreateStreamResult(Schema):
@@ -57,7 +58,10 @@ def create_stream(json_data):
     name: str = body["name"]
     bank: str = body["bank"] if "bank" in body else "Default Bank"
     metadata: dict = body["metadata"] if "metadata" in body else dict()
-    stream = es.Stream(uuid.uuid4(), type, subtype, name, bank, True, 0, metadata)
+    labels: dict = body["labels"] if "labels" in body else dict()
+    stream = es.Stream(
+        uuid.uuid4(), type, subtype, name, bank, True, 0, metadata, labels
+    )
     es.create([stream])
 
     result = CreateStreamResult()
@@ -87,6 +91,17 @@ def streams(query_data):
 
     streams = database.load_streams(active, type=type_param)
     return streams
+
+
+@stream_endpoints.route("/wallets", methods=["GET"])
+@stream_endpoints.doc(
+    summary="List of wallets",
+    description="Get sorted, distinct wallet names used by any stream, including inactive ones",
+    responses={200: "Array of wallet names"},
+)
+def wallets():
+    log.info("Fetching wallet names...")
+    return database.load_wallets()
 
 
 @stream_endpoints.route("/<stream_id>")

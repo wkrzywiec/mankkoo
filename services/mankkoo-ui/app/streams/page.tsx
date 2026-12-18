@@ -8,7 +8,7 @@ import Dropdown, { Option } from 'react-dropdown';
 import Swal from 'sweetalert2';
 import withReactContent from "sweetalert2-react-content";
 
-import { EventResponse, StreamDetailsResponse, StreamResponse } from "@/api/streamsPageResponses";
+import { EventResponse, StreamDetailsResponse, StreamResponse, StreamWalletsResponse } from "@/api/streamsPageResponses";
 import Button from "@/components/elements/Button";
 import EditableTable, { Row } from "@/components/elements/EditableTable";
 import Modal from "@/components/elements/Modal";
@@ -18,9 +18,11 @@ import TileHeader from "@/components/elements/TileHeader";
 import Loader from "@/components/elements/Loader";
 import { deleteJson, patchJson, postJson, useGetHttp } from "@/hooks/useHttp";
 import Input from "@/components/elements/Input";
+import WalletSelect, { noWalletChoice, walletChoiceFor, walletFromChoice } from "@/components/elements/WalletSelect";
 import { addEventRequiredProps, createStreamPossibleSubtypes, createStreamRequiredMetadata } from "./config";
 
 // Constants moved outside component to prevent recreation on each render
+const WALLET_LABEL = 'wallet'
 const STREAMS_HEADERS = [['Subtype', 'Bank', 'Name', 'Wallet']]
 const STREAMS_DETAILS_HEADERS = [['Property', 'Value']]
 const EVENTS_HEADERS = [['Event Type', 'Occured At', 'Data']]
@@ -58,23 +60,31 @@ export default function Streams() {
   const [streamActive, setStreamActive] = useState<boolean>(true);
   
   const [streamId, setStreamId] = useState<string>();
-  // bumped after events are removed, so that the stream and its events are fetched again
-  const [reloadKey, setReloadKey] = useState<number>(0);
 
   const {
       isFetching: isFetchingStreams,
-      fetchedData: streams
+      fetchedData: streams,
+      refetch: refetchStreams
     } = useGetHttp<StreamResponse[]>(`/streams?active=${streamActive}${streamType ? `&type=${streamType}` : ''}`);
 
   const {
     isFetching: isFetchingStreamDetails,
-    fetchedData: streamDetails
-  } = useGetHttp<StreamDetailsResponse>(`/streams/${streamId}`, !!streamId, reloadKey);
+    fetchedData: streamDetails,
+    refetch: refetchStreamDetails
+  } = useGetHttp<StreamDetailsResponse>(`/streams/${streamId}`, !!streamId);
+
+  // wallets already used by any stream, fetched again whenever one of the stream modals is opened
+  const {
+    fetchedData: fetchedWallets,
+    refetch: refetchWallets
+  } = useGetHttp<StreamWalletsResponse>('/streams/wallets');
+  const wallets = fetchedWallets ?? [];
 
   const {
     isFetching: isFetchingEvents,
-    fetchedData: events
-  } = useGetHttp<EventResponse[]>(`/streams/${streamId}/events`, !!streamId, reloadKey);
+    fetchedData: events,
+    refetch: refetchEvents
+  } = useGetHttp<EventResponse[]>(`/streams/${streamId}/events`, !!streamId);
 
   // Memoized data transformations for performance
   const streamsData = useMemo(
@@ -193,6 +203,13 @@ export default function Streams() {
   const [providedAddStreamName, setProvidedAddStreamName] = useState<string>("")
   const [providedAddStreamBank, setProvidedAddStreamBank] = useState<string>("")
   const [addStreamMetadata, setAddStreamMetadata] = useState(initStreamMetadata(selectedAddStreamType))
+  const [addStreamWallet, setAddStreamWallet] = useState(noWalletChoice)
+
+  const openAddStreamModal = () => {
+    refetchWallets()
+    setAddStreamWallet(noWalletChoice)
+    setAddStreamModalOpen(true)
+  }
 
   function initStreamSubtype(streamType: string): Row[] {
     return createStreamPossibleSubtypes[streamType].map((prop, index) => (
@@ -213,14 +230,19 @@ export default function Streams() {
   }
 
   const addNewStream = (e: SyntheticEvent<Element, Event>) => {
+    const wallet = walletFromChoice(addStreamWallet)
     const body = {
       type: selectedAddStreamType,
       subtype: selectedAddStreamSubType,
       name: providedAddStreamName,
       bank: providedAddStreamBank,
-      metadata: Object.fromEntries(addStreamMetadata.map(row => [row.property, row.value]))
+      metadata: Object.fromEntries(addStreamMetadata.map(row => [row.property, row.value])),
+      ...(wallet !== undefined && { labels: { [WALLET_LABEL]: wallet } })
     }
-    postJson('streams', body, 'New stream was created', 'Failed to create a new strem')
+    postJson('streams', body, 'New stream was created', 'Failed to create a new strem', () => {
+      refetchStreams()
+      refetchWallets()
+    })
   }
 
 
@@ -301,7 +323,11 @@ export default function Streams() {
     if (!answer.isConfirmed) return
 
     const removed = await deleteJson(`streams/${streamDetails.id}/events/${version}`, `Removed ${countLabel}`, 'Failed to remove the events')
-    if (removed) setReloadKey(key => key + 1)
+    if (removed) {
+      // the stream version changed too, and an event added next must use it
+      refetchStreamDetails()
+      refetchEvents()
+    }
   }
 
 
@@ -310,6 +336,7 @@ export default function Streams() {
   const [isEditStreamModalOpen, setEditStreamModalOpen] = useState(false)
   const [editStreamMetadata, setEditStreamMetadata] = useState<Row[]>([])
   const [editStreamLabels, setEditStreamLabels] = useState<Row[]>([])
+  const [editStreamWallet, setEditStreamWallet] = useState(noWalletChoice)
 
   const openEditStreamModal = () => {
     if (streamDetails === undefined) {
@@ -327,34 +354,46 @@ export default function Streams() {
       }))
       setEditStreamMetadata(metadataRows)
 
-      // Initialize labels rows
+      // Initialize labels rows; the wallet label is edited with the dropdown instead of the table
       const labelsRows: Row[] = streamDetails.labels 
-        ? Object.entries(streamDetails.labels).map(([key, value], index) => ({
-            id: index,
-            property: key,
-            value: value
-          }))
+        ? Object.entries(streamDetails.labels)
+            .filter(([key]) => key !== WALLET_LABEL)
+            .map(([key, value], index) => ({
+              id: index,
+              property: key,
+              value: value
+            }))
         : []
       setEditStreamLabels(labelsRows)
+      setEditStreamWallet(walletChoiceFor(streamDetails.labels?.[WALLET_LABEL]))
 
+      refetchWallets()
       setEditStreamModalOpen(true)
     }
   }
 
   const updateStream = (e: SyntheticEvent<Element, Event>) => {
-    const body: {metadata?: {[key: string]: string}, labels?: {[key: string]: string}} = {}
+    const body: {metadata?: {[key: string]: string}, labels: {[key: string]: string}} = {
+      // always sent, so removing the wallet (or the last label) is saved too
+      labels: Object.fromEntries(editStreamLabels.map(row => [row.property, row.value]))
+    }
     
     // Add metadata if there are any rows
     if (editStreamMetadata.length > 0) {
       body.metadata = Object.fromEntries(editStreamMetadata.map(row => [row.property, row.value]))
     }
     
-    // Add labels if there are any rows
-    if (editStreamLabels.length > 0) {
-      body.labels = Object.fromEntries(editStreamLabels.map(row => [row.property, row.value]))
+    // Merge the wallet back into the remaining labels
+    const wallet = walletFromChoice(editStreamWallet)
+    if (wallet !== undefined) {
+      body.labels[WALLET_LABEL] = wallet
     }
 
-    patchJson(`streams/${streamDetails?.id}`, body, 'Stream was updated successfully', 'Failed to update stream')
+    patchJson(`streams/${streamDetails?.id}`, body, 'Stream was updated successfully', 'Failed to update stream', () => {
+      refetchStreams()
+      refetchStreamDetails()
+      refetchWallets()
+    })
   }
 
   return (
@@ -364,7 +403,7 @@ export default function Streams() {
         <p>A record of all bank accounts and investments, including detailed transactions for each.</p>
       </div>
       <div className={`gridItem ${styles.itemsBottomRight}`}>
-          <Button onClick={() => setAddStreamModalOpen(true)}>Add stream</Button>
+          <Button onClick={openAddStreamModal}>Add stream</Button>
       </div>
 
       <div className="gridItem span4Columns">
@@ -397,6 +436,8 @@ export default function Streams() {
           value={providedAddStreamBank}
           onChange={(e) => setProvidedAddStreamBank(e.target.value)}
         />
+        <p>Stream wallet:</p>
+        <WalletSelect wallets={wallets} choice={addStreamWallet} onChange={setAddStreamWallet} />
         <EditableTable rows={addStreamMetadata} setRows={setAddStreamMetadata}/>
       </Modal>
 
@@ -427,6 +468,8 @@ export default function Streams() {
         <p>Stream type: <b>{streamDetails?.type}</b></p>
         <p>Metadata:</p>
         <EditableTable rows={editStreamMetadata} setRows={setEditStreamMetadata}/>
+        <p>Wallet:</p>
+        <WalletSelect wallets={wallets} choice={editStreamWallet} onChange={setEditStreamWallet} />
         <p>Labels:</p>
         <EditableTable rows={editStreamLabels} setRows={setEditStreamLabels}/>
       </Modal>

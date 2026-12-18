@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import withReactContent from 'sweetalert2-react-content';
 import Swal from 'sweetalert2';
@@ -7,12 +7,15 @@ import { API_BASE } from '@/api/ApiUrl';
 
 const MySwal = withReactContent(Swal);
 
-// a changed reloadKey fetches the data again from the same path
-export function useGetHttp<Type>(apiPath: string, enabled: boolean=true, reloadKey: number=0): {isFetching: boolean, fetchedData?: Type, setFetchedData?: unknown, error?: string } {
-  
+export function useGetHttp<Type>(apiPath: string, enabled: boolean=true): {isFetching: boolean, fetchedData?: Type, setFetchedData?: unknown, error?: string, refetch: () => void } {
+
     const [isFetching, setIsFetching] = useState<boolean>(false);
     const [error, setError] = useState<string>();
     const [fetchedData, setFetchedData] = useState<Type>();
+    const [refetchCount, setRefetchCount] = useState<number>(0);
+
+    // fetches the same path again, e.g. after the data was changed by a POST or PATCH
+    const refetch = useCallback(() => setRefetchCount(count => count + 1), []);
 
     useEffect(() => {
         async function fetchData() {
@@ -33,17 +36,18 @@ export function useGetHttp<Type>(apiPath: string, enabled: boolean=true, reloadK
         }
 
         if (enabled) fetchData();
-    }, [apiPath, enabled, reloadKey]);
+    }, [apiPath, enabled, refetchCount]);
 
     return {
         isFetching,
         fetchedData,
         setFetchedData,
-        error
+        error,
+        refetch
     }
 }
 
-export function postJson(apiPath: string, body: {[key: string]: any}, successMsg?: string, failureMsg?: string) {
+export function postJson(apiPath: string, body: {[key: string]: unknown}, successMsg?: string, failureMsg?: string, onSuccess?: () => void) {
 
     axios.post(`${API_BASE}/${apiPath.replace(/^\//, '')}`,
         body,
@@ -52,6 +56,7 @@ export function postJson(apiPath: string, body: {[key: string]: any}, successMsg
             'Access-Control-Allow-Origin': '*'
         }} )
     .then(_ => {
+        onSuccess?.();
         MySwal.fire({
             title: 'Success!',
             text: successMsg ? successMsg : 'Resource was created',
@@ -71,7 +76,7 @@ export function postJson(apiPath: string, body: {[key: string]: any}, successMsg
     })
 }
 
-export function patchJson(apiPath: string, body: {[key: string]: unknown}, successMsg?: string, failureMsg?: string) {
+export function patchJson(apiPath: string, body: {[key: string]: unknown}, successMsg?: string, failureMsg?: string, onSuccess?: () => void) {
 
     axios.patch(`${API_BASE}/${apiPath.replace(/^\//, '')}`,
         body,
@@ -80,6 +85,7 @@ export function patchJson(apiPath: string, body: {[key: string]: unknown}, succe
             'Access-Control-Allow-Origin': '*'
         }} )
     .then(_ => {
+        onSuccess?.();
         MySwal.fire({
             title: 'Success!',
             text: successMsg ? successMsg : 'Resource was updated',

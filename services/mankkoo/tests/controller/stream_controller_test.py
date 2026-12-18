@@ -2,7 +2,7 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import mankkoo.data_for_test as dt
+import mankkoo.data_for_test as td
 import mankkoo.event_store as es
 
 # todo test with bank name
@@ -48,6 +48,43 @@ def test_stream_is_created__if_minimal_data_and_metadata_are_provided(test_clien
     assert stream.id == uuid.UUID(stream_id)
     assert stream.type == "investment"
     assert stream.metadata == data["metadata"]
+
+
+def test_stream_is_created_with_labels__if_labels_are_provided(test_client):
+    # GIVEN
+    data = {
+        "type": "account",
+        "subtype": "checking",
+        "name": "My Account",
+        "labels": {"wallet": "Personal"},
+    }
+
+    # WHEN
+    response = test_client.post(
+        "/api/streams", data=json.dumps(data), headers=__headers()
+    )
+
+    # THEN
+    assert response.status_code == 201
+
+    stream = es.get_stream_by_id(response.get_json()["id"])
+    assert stream.labels == {"wallet": "Personal"}
+
+
+def test_stream_is_created_without_labels__if_labels_are_not_provided(test_client):
+    # GIVEN
+    data = {"type": "account", "subtype": "checking", "name": "My Account"}
+
+    # WHEN
+    response = test_client.post(
+        "/api/streams", data=json.dumps(data), headers=__headers()
+    )
+
+    # THEN
+    assert response.status_code == 201
+
+    stream = es.get_stream_by_id(response.get_json()["id"])
+    assert stream.labels == {}
 
 
 def test_stream_is_not_created__if_type_is_not_provided(test_client):
@@ -791,8 +828,53 @@ def test_stream_update_fails_with_empty_body(test_client):
     assert response.status_code == 400
 
 
+def test_wallets_are_listed__as_sorted_distinct_names_from_all_streams_including_inactive(
+    test_client,
+):
+    # GIVEN
+    es.create(
+        [
+            td.any_account_stream(wallet="Personal"),
+            td.any_account_stream(wallet="Personal"),
+            td.any_account_stream(wallet="Business", active=False),
+            td.any_stream(stream_type="investment", wallet="Abroad"),
+        ]
+    )
+
+    # WHEN
+    response = test_client.get("/api/streams/wallets", headers=__headers())
+
+    # THEN
+    assert response.status_code == 200
+    assert response.get_json() == ["Abroad", "Business", "Personal"]
+
+
+def test_wallets_are_listed__without_streams_that_have_no_or_empty_wallet(test_client):
+    # GIVEN
+    no_label = td.any_account_stream()
+    no_label.labels = {}
+    empty_wallet = td.any_account_stream(wallet="")
+    es.create([no_label, empty_wallet, td.any_account_stream(wallet="Personal")])
+
+    # WHEN
+    response = test_client.get("/api/streams/wallets", headers=__headers())
+
+    # THEN
+    assert response.status_code == 200
+    assert response.get_json() == ["Personal"]
+
+
+def test_wallets_are_empty__if_there_are_no_streams(test_client):
+    # WHEN
+    response = test_client.get("/api/streams/wallets", headers=__headers())
+
+    # THEN
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
 def __account_with_three_operations() -> es.Stream:
-    account = dt.an_account_with_operations(
+    account = td.an_account_with_operations(
         [
             {"date": "02-01-2021", "operation": 100},
             {"date": "03-01-2021", "operation": -30},
