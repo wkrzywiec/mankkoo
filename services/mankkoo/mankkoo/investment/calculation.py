@@ -60,14 +60,48 @@ _KINDS = {
 _INVESTMENT_STREAM_TYPES = ("investment", "stocks")
 _PRICE_KEYS = ("pricePerUnit", "unitPrice", "averagePrice")
 
+
+@dataclass(frozen=True)
+class _Recordable:
+    """How the investment form records a subtype: event types and the names of the stored fields."""
+
+    event_types: dict[str, str]
+    quantity: str
+    trade_price: str
+    price_update_price: str
+    # a sale is stored with negative units, except for gold
+    sale_is_negative: bool = True
+    # the units held, saved with a price update under this name
+    held_on_price_update: str | None = None
+
+
 # subtypes the investment form can record
-_EVENT_TYPES = {
-    "ETF": {"buy": "ETFBought", "sell": "ETFSold", "price_update": "ETFPriced"},
-    "treasury_bonds": {
-        "buy": "TreasuryBondsBought",
-        "sell": "TreasuryBondsMatured",
-        "price_update": "TreasuryBondsPriced",
-    },
+_RECORDABLE = {
+    "ETF": _Recordable(
+        {"buy": "ETFBought", "sell": "ETFSold", "price_update": "ETFPriced"},
+        quantity="units",
+        trade_price="averagePrice",
+        price_update_price="pricePerUnit",
+    ),
+    "treasury_bonds": _Recordable(
+        {
+            "buy": "TreasuryBondsBought",
+            "sell": "TreasuryBondsMatured",
+            "price_update": "TreasuryBondsPriced",
+        },
+        quantity="units",
+        trade_price="pricePerUnit",
+        price_update_price="pricePerUnit",
+        held_on_price_update="units",
+    ),
+    "gold": _Recordable(
+        {"buy": "GoldBought", "sell": "GoldSold", "price_update": "GoldPriced"},
+        quantity="weight",
+        trade_price="unitPrice",
+        price_update_price="unitPrice",
+        sale_is_negative=False,
+        held_on_price_update="totalWeight",
+    ),
 }
 
 
@@ -194,16 +228,29 @@ def record(
     units: float | None,
     total_value: float | None,
     comment: str = "",
+    *,
+    price_per_unit: float | None = None,
+    counterparty: str = "",
+    gold_source: str = "",
 ) -> NewEvent | Refusal:
-    """`action` is 'buy', 'sell' or 'price_update'."""
-    event_types = _EVENT_TYPES.get(subtype)
-    if event_types is None:
+    """`action` is 'buy', 'sell' or 'price_update'.
+
+    A purchase or sale is entered with its units (weight for gold) and total value, a price
+    update with the new price per unit: the value is worked out from the units held.
+    The counterparty (seller or buyer) and the source of the gold are optional and only kept for gold.
+    """
+    recordable = _RECORDABLE.get(subtype)
+    if recordable is None:
         return Refusal(f"Unsupported investment subtype: {subtype}")
 
     try:
         units_held, value = _holding(event_history)
     except UnknownEventType as error:
         return Refusal(str(error))
+
+    event_type = recordable.event_types.get(action)
+    if event_type is None:
+        return Refusal(f"Invalid event type: {action}")
 
     data: dict[str, Any]
     if action in ("buy", "sell"):
@@ -216,37 +263,35 @@ def record(
         if action == "sell" and Decimal(str(units)) > units_held:
             return Refusal("Cannot sell more units than currently owned")
 
-        direction = 1 if action == "buy" else -1
-        price_key = "averagePrice" if subtype == "ETF" else "pricePerUnit"
+        negative = action == "sell" and recordable.sale_is_negative
         data = {
             "totalValue": total_value,
-            "units": direction * units,
-            price_key: total_value / units,
+            recordable.quantity: -units if negative else units,
+            recordable.trade_price: total_value / units,
         }
-        value_after = _value_after(
-            value, units_held, NewEvent(event_types[action], data)
-        )
+        value_after = _value_after(value, units_held, NewEvent(event_type, data))
         data["balance"] = float(_to_grosze(value_after))
-    elif action == "price_update":
-        if total_value is None:
+        if subtype == "gold":
+            weight_after = _units_after(units_held, NewEvent(event_type, data))
+            data["totalWeight"] = float(weight_after)
+            data["seller" if action == "buy" else "buyer"] = counterparty
+            data["goldSource"] = gold_source
+    else:
+        if price_per_unit is None:
             return Refusal("Missing required fields for price update event")
-        if total_value <= 0:
-            return Refusal("Total value must be greater than zero")
+        if price_per_unit <= 0:
+            return Refusal("Price per unit must be greater than zero")
         if units_held <= 0:
             return Refusal("Cannot update price without owned units")
 
         data = {
-            "balance": total_value,
-            "pricePerUnit": total_value / float(units_held),
+            "balance": float(Decimal(str(price_per_unit)) * units_held),
+            recordable.price_update_price: price_per_unit,
         }
-        if subtype == "treasury_bonds":
-            data["units"] = float(units_held)
-    else:
-        return Refusal(f"Invalid event type: {action}")
+        if recordable.held_on_price_update:
+            data[recordable.held_on_price_update] = float(units_held)
 
-    return NewEvent(
-        event_types[action], {**data, "currency": "PLN", "comment": comment}
-    )
+    return NewEvent(event_type, {**data, "currency": "PLN", "comment": comment})
 
 
 def _to_grosze(money: Decimal) -> Decimal:

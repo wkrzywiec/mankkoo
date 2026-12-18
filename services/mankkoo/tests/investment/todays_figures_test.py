@@ -392,15 +392,21 @@ def test_transaction_list(portfolio, test_client, name, expected):
     assert response.get_json() == expected
 
 
-def _submit(test_client, stream, event_type, total_value, units=None):
+def _submit(
+    test_client, stream, event_type, total_value=None, units=None, price_per_unit=None
+):
     body = {
         "streamId": str(stream.id),
         "eventType": event_type,
         "occuredAt": "2024-05-01",
-        "totalValue": total_value,
     }
-    if units is not None:
-        body["units"] = units
+    for name, value in (
+        ("totalValue", total_value),
+        ("units", units),
+        ("pricePerUnit", price_per_unit),
+    ):
+        if value is not None:
+            body[name] = value
     response = test_client.post("/api/investments/events", json=body)
     return response.status_code, response.get_json()
 
@@ -418,8 +424,8 @@ def test_form_for_treasury_bonds(test_client):
     es.create([stream])
 
     assert _submit(test_client, stream, "buy", 1000, units=10)[0] == 201
-    assert _submit(test_client, stream, "price_update", 1100)[0] == 201
-    assert _submit(test_client, stream, "price_update", 1200)[0] == 201
+    assert _submit(test_client, stream, "price_update", price_per_unit=110)[0] == 201
+    assert _submit(test_client, stream, "price_update", price_per_unit=120)[0] == 201
     # price updates leave the 10 bonds bought as they are
     status, body = _submit(test_client, stream, "sell", 500, units=11)
     assert (status, body["details"]) == (
@@ -447,7 +453,7 @@ def test_form_for_etf(test_client):
     es.create([stream])
 
     assert _submit(test_client, stream, "buy", 1000, units=10)[0] == 201
-    assert _submit(test_client, stream, "price_update", 1200)[0] == 201
+    assert _submit(test_client, stream, "price_update", price_per_unit=120)[0] == 201
     assert _submit(test_client, stream, "sell", 480, units=4)[0] == 201
 
     status, body = _submit(test_client, stream, "sell", 100, units=7)
@@ -487,29 +493,20 @@ def test_form_for_etf(test_client):
         (
             "stocks",
             "ETF",
-            "price_update",
-            0,
-            None,
-            "Total value must be greater than zero",
-        ),
-        (
-            "stocks",
-            "ETF",
-            "price_update",
-            100,
-            None,
-            "Cannot update price without owned units",
-        ),
-        (
-            "stocks",
-            "ETF",
             "sell",
             100,
             1,
             "Cannot sell more units than currently owned",
         ),
         ("stocks", "ETF", "gift", 100, 1, "Invalid event type: gift"),
-        ("investment", "gold", "gift", 100, 1, "Unsupported investment subtype: gold"),
+        (
+            "investment",
+            "deposit",
+            "buy",
+            100,
+            1,
+            "Unsupported investment subtype: deposit",
+        ),
         (
             "account",
             "savings",
@@ -527,6 +524,26 @@ def test_form_refusals(
     es.create([stream])
 
     status, body = _submit(test_client, stream, event_type, total_value, units)
+
+    assert (status, body["result"], body["details"]) == (400, "Failure", details)
+    assert _stored(stream) == []
+
+
+@pytest.mark.parametrize(
+    "price_per_unit, details",
+    [
+        (None, "Missing required fields for price update event"),
+        (0, "Price per unit must be greater than zero"),
+        (10, "Cannot update price without owned units"),
+    ],
+)
+def test_form_price_update_refusals(test_client, price_per_unit, details):
+    stream = _stream("stocks", "ETF", "Refusing", "IKE")
+    es.create([stream])
+
+    status, body = _submit(
+        test_client, stream, "price_update", price_per_unit=price_per_unit
+    )
 
     assert (status, body["result"], body["details"]) == (400, "Failure", details)
     assert _stored(stream) == []
@@ -573,7 +590,7 @@ def test_a_form_sale_after_a_price_rise_shows_in_deposited_vs_value(test_client)
     es.create([stream])
 
     assert _submit(test_client, stream, "buy", 10_000, units=10)[0] == 201
-    assert _submit(test_client, stream, "price_update", 20_000)[0] == 201
+    assert _submit(test_client, stream, "price_update", price_per_unit=2000)[0] == 201
     assert _submit(test_client, stream, "sell", 10_000, units=5)[0] == 201
 
     assert _updated_view(views.investment_deposited_vs_value_key) == [

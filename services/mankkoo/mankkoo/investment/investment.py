@@ -19,6 +19,7 @@ def create_investment_event_entry(data: Dict[str, Any]) -> Tuple[Dict[str, Any],
         occured_at_str = data.get("occuredAt")
         units = data.get("units")
         total_value = data.get("totalValue")
+        price_per_unit = data.get("pricePerUnit")
         comment = data.get("comment", "")
 
         if not stream_id:
@@ -49,6 +50,11 @@ def create_investment_event_entry(data: Dict[str, Any]) -> Tuple[Dict[str, Any],
             float(units) if units is not None else None,
             float(total_value) if total_value is not None else None,
             comment,
+            price_per_unit=(
+                float(price_per_unit) if price_per_unit is not None else None
+            ),
+            counterparty=str(data.get("counterparty") or ""),
+            gold_source=str(data.get("goldSource") or ""),
         )
         if isinstance(outcome, calculation.Refusal):
             log.info(

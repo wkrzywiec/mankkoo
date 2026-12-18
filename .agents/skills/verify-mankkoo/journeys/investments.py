@@ -5,12 +5,12 @@ def open_etf(mv):
     mv.tile("Transactions").get_by_text("ETF Bought").wait_for()
 
 
-def add_transaction(mv, action, total, units=None):
+def add_transaction(mv, action, total=None, units=None, price=None):
     mv.page.get_by_role("button", name="Add Transaction").click()
     modal = mv.modal()
     modal.locator("#eventType").select_option(action)
     if action == "price_update":
-        modal.locator("#totalValuePriceUpdate").fill(total)
+        modal.locator("#pricePerUnit").fill(price)
     else:
         modal.locator("#units").fill(units)
         modal.locator("#totalValue").fill(total)
@@ -40,7 +40,9 @@ def journey(mv):
     mv.modal().get_by_role("button", name="Close").click()
     mv.check(len(mv.api("GET", f"api/investments/transactions/{etf}")) == 1, "the refused sale stored nothing")
 
-    add_transaction(mv, "price_update", "1200")
+    add_transaction(mv, "price_update", price="120")
+    mv.modal().get_by_text("Resulting value:").wait_for()
+    mv.check("1 200,00 PLN" in mv.modal().inner_text().replace("\xa0", " "), "the form shows the resulting value of 10 units")
     mv.shot("price-update-form")
     with mv.page.expect_response(lambda r: r.url.endswith("/api/investments/events") and r.request.method == "POST") as posted:
         mv.modal().get_by_role("button", name="Submit").click()

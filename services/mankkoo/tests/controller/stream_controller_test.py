@@ -2,6 +2,8 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 import mankkoo.data_for_test as td
 import mankkoo.event_store as es
 
@@ -500,6 +502,40 @@ def test_events_are_added_to_stream(test_client):
     payload = response.get_json()
     assert payload["id"] is not None
     assert payload["version"] == 1
+
+
+@pytest.mark.parametrize(
+    "stream_type, subtype, event_type",
+    [
+        ("investment", "gold", "GoldBought"),
+        ("investment", "treasury_bonds", "TreasuryBondsPriced"),
+        ("investment", "deposit", "TermDepositOpened"),
+        ("stocks", "ETF", "ETFSold"),
+    ],
+)
+def test_investment_events_are_refused__they_are_recorded_in_the_investment_form(
+    test_client, stream_type, subtype, event_type
+):
+    stream = es.Stream(
+        uuid.uuid4(), stream_type, subtype, "Investment", "Bank A", True, 0, {}
+    )
+    es.create([stream])
+    data = {
+        "type": event_type,
+        "data": {"totalValue": "100", "balance": "100"},
+        "occuredAt": "2019-08-24",
+        "version": 1,
+    }
+
+    # WHEN
+    response = test_client.post(
+        f"/api/streams/{stream.id}/events", data=json.dumps(data), headers=__headers()
+    )
+
+    # THEN
+    assert response.status_code == 400
+    assert "investment form" in response.get_json()["message"]
+    assert es.load(stream.id) == []
 
 
 def test_events_are_not_added_to_stream__if_invalid_stream_id_was_provided(test_client):

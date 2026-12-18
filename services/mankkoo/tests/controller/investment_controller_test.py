@@ -548,7 +548,7 @@ def test_create_price_update_event_returns_201_and_stores_etfpriced_name(test_cl
             "streamId": str(stream.id),
             "eventType": "price_update",
             "occuredAt": "2026-02-22",
-            "totalValue": 1100.0,
+            "pricePerUnit": 110.0,
             "comment": "Market price update",
         },
     )
@@ -725,8 +725,11 @@ def test_missing_total_value_for_buy_returns_400(test_client):
         },
     )
 
-    # THEN: Schema validation triggered (422)
-    assert response.status_code == 422
+    # THEN: Refused with the reason
+    assert response.status_code == 400
+    assert (
+        response.get_json()["details"] == "Missing required fields for buy/sell event"
+    )
 
 
 def test_negative_units_returns_400(test_client):
@@ -898,7 +901,7 @@ def test_negative_price_per_unit_returns_400(test_client):
             "streamId": str(stream.id),
             "eventType": "price_update",
             "occuredAt": "2026-02-15",
-            "totalValue": -100.0,
+            "pricePerUnit": -10.0,
         },
     )
 
@@ -947,7 +950,7 @@ def test_zero_price_per_unit_returns_400(test_client):
             "streamId": str(stream.id),
             "eventType": "price_update",
             "occuredAt": "2026-02-15",
-            "totalValue": 0.0,
+            "pricePerUnit": 0.0,
         },
     )
 
@@ -1021,7 +1024,7 @@ def test_missing_price_per_unit_for_price_update_returns_400(test_client):
     )
     es.store([buy_event])
 
-    # WHEN: POST price_update without totalValue
+    # WHEN: POST price_update without pricePerUnit
     response = test_client.post(
         "/api/investments/events",
         json={
@@ -1031,8 +1034,12 @@ def test_missing_price_per_unit_for_price_update_returns_400(test_client):
         },
     )
 
-    # THEN: Schema validation triggered (422)
-    assert response.status_code == 422
+    # THEN: Refused with the reason
+    assert response.status_code == 400
+    assert (
+        response.get_json()["details"]
+        == "Missing required fields for price update event"
+    )
 
 
 # ============================================================================
@@ -1269,7 +1276,7 @@ def test_multiple_events_increment_version_correctly(test_client):
             "streamId": str(stream.id),
             "eventType": "price_update",
             "occuredAt": "2026-02-20",
-            "totalValue": 1650.0,
+            "pricePerUnit": 110.0,
         },
     )
 
@@ -1369,7 +1376,7 @@ def test_complete_investment_flow_buy_price_sell(test_client):
             "streamId": str(stream.id),
             "eventType": "price_update",
             "occuredAt": "2026-02-15",
-            "totalValue": 1100.0,
+            "pricePerUnit": 110.0,
             "comment": "Market update",
         },
     )
@@ -1719,3 +1726,172 @@ def test_get_deposited_vs_value_history_per_wallet_returns_200(test_client):
     data = response.get_json()
     assert "dates" in data
     assert "wallets" in data
+
+
+# ============================================================================
+# 7. GOLD AND PRICE PER UNIT
+# ============================================================================
+
+
+def __a_stream_of(subtype: str, stream_type: str = "investment") -> es.Stream:
+    stream = es.Stream(
+        id=uuid.uuid4(),
+        type=stream_type,
+        subtype=subtype,
+        name=f"My {subtype}",
+        bank="Dealer",
+        active=True,
+        version=0,
+        metadata={},
+        labels={"wallet": "Personal"},
+    )
+    es.create([stream])
+    return stream
+
+
+def __post_event(test_client, stream, event_type, occured_at, **fields):
+    return test_client.post(
+        "/api/investments/events",
+        json={
+            "streamId": str(stream.id),
+            "eventType": event_type,
+            "occuredAt": occured_at,
+            **fields,
+        },
+    )
+
+
+def __listed(test_client, stream) -> dict:
+    listed = test_client.get("/api/investments").get_json()
+    return next(item for item in listed if item["id"] == str(stream.id))
+
+
+def test_gold_purchase_is_recorded_with_its_seller_and_source(test_client):
+    stream = __a_stream_of("gold")
+
+    response = __post_event(
+        test_client,
+        stream,
+        "buy",
+        "2026-02-01",
+        units=10.0,
+        totalValue=3000.0,
+        counterparty="Mint",
+        goldSource="Krugerrand",
+        comment="first coins",
+    )
+
+    assert response.status_code == 201
+    [event] = es.load(stream.id)
+    assert event.event_type == "GoldBought"
+    assert event.data == {
+        "totalValue": 3000.0,
+        "weight": 10.0,
+        "unitPrice": 300.0,
+        "balance": 3000.0,
+        "totalWeight": 10.0,
+        "seller": "Mint",
+        "goldSource": "Krugerrand",
+        "currency": "PLN",
+        "comment": "first coins",
+    }
+
+
+def test_gold_sale_is_recorded_with_its_buyer(test_client):
+    stream = __a_stream_of("gold")
+    __post_event(
+        test_client, stream, "buy", "2026-02-01", units=10.0, totalValue=3000.0
+    )
+
+    response = __post_event(
+        test_client,
+        stream,
+        "sell",
+        "2026-02-10",
+        units=4.0,
+        totalValue=1400.0,
+        counterparty="Dealer",
+    )
+
+    assert response.status_code == 201
+    sale = es.load(stream.id)[1]
+    assert sale.event_type == "GoldSold"
+    assert (sale.data["weight"], sale.data["totalWeight"], sale.data["buyer"]) == (
+        4.0,
+        6.0,
+        "Dealer",
+    )
+    # the 6 grams left are still worth 300 each: a sale does not change the price
+    assert __listed(test_client, stream)["balance"] == 1800.0
+
+
+def test_gold_seller_and_source_can_be_left_out(test_client):
+    stream = __a_stream_of("gold")
+
+    response = __post_event(
+        test_client, stream, "buy", "2026-02-01", units=1.0, totalValue=300.0
+    )
+
+    assert response.status_code == 201
+    [event] = es.load(stream.id)
+    assert (event.data["seller"], event.data["goldSource"]) == ("", "")
+
+
+def test_gold_price_update_is_a_price_per_gram_and_shows_the_resulting_value(
+    test_client,
+):
+    stream = __a_stream_of("gold")
+    __post_event(
+        test_client, stream, "buy", "2026-02-01", units=10.0, totalValue=3000.0
+    )
+
+    response = __post_event(
+        test_client, stream, "price_update", "2026-02-10", pricePerUnit=320.0
+    )
+
+    assert response.status_code == 201
+    priced = es.load(stream.id)[1]
+    assert priced.event_type == "GoldPriced"
+    assert (priced.data["unitPrice"], priced.data["balance"]) == (320.0, 3200.0)
+    assert __listed(test_client, stream)["balance"] == 3200.0
+    transactions = test_client.get(
+        f"/api/investments/transactions/{stream.id}"
+    ).get_json()
+    assert (transactions[0]["pricePerUnit"], transactions[0]["balance"]) == (
+        320.0,
+        3200.0,
+    )
+
+
+def test_price_update_value_is_the_price_per_unit_times_the_units_held(test_client):
+    stream = __a_stream_of("ETF", "stocks")
+    __post_event(test_client, stream, "buy", "2026-02-01", units=3.0, totalValue=300.0)
+
+    __post_event(test_client, stream, "price_update", "2026-02-10", pricePerUnit=123.45)
+
+    assert __listed(test_client, stream)["balance"] == 370.35
+
+
+def test_investments_list_gives_the_units_held_for_the_price_update_form(test_client):
+    gold = __a_stream_of("gold")
+    etf = __a_stream_of("ETF", "stocks")
+    empty = __a_stream_of("treasury_bonds")
+    __post_event(test_client, gold, "buy", "2026-02-01", units=10.0, totalValue=3000.0)
+    __post_event(test_client, gold, "sell", "2026-02-02", units=2.5, totalValue=800.0)
+    __post_event(test_client, etf, "buy", "2026-02-01", units=3.0, totalValue=300.0)
+
+    assert __listed(test_client, gold)["units"] == 7.5
+    assert __listed(test_client, etf)["units"] == 3.0
+    assert __listed(test_client, empty)["units"] == 0.0
+
+
+def test_term_deposit_events_are_no_longer_recorded(test_client):
+    stream = __a_stream_of("deposit")
+
+    response = __post_event(
+        test_client, stream, "buy", "2026-02-01", units=1.0, totalValue=1.0
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["details"] == "Unsupported investment subtype: deposit"
+    assert es.load(stream.id) == []

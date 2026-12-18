@@ -158,6 +158,8 @@ WHERE (labels->>'include_in_wealth' IS NULL OR labels->>'include_in_wealth' = 't
 
 Every event type of an `investment` or `stocks` stream is listed in `mankkoo/investment/calculation.py` as a purchase, sale or price update. An unlisted type raises `UnknownEventType`, so add new types there first.
 
+Investment events are recorded only through the investment form (`POST /api/investments/events`); `POST /api/streams/<id>/events` refuses them. The form supports `ETF`, `treasury_bonds` and `gold`, and `calculation.record` decides the stored fields. A price update is entered as `pricePerUnit` and its value (`balance`) is worked out from the units held; gold uses `weight`, `totalWeight` and `unitPrice`. Term deposit and investment fund types stay listed so that stored events remain readable, but nothing records new ones.
+
 ## Environment & Config
 
 `config.py` defines three configs selected via `FLASK_ENV`:
