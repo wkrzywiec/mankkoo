@@ -26,3 +26,28 @@ For every `account` and `retirement` stream the script walks the events in versi
 5. Run it once more without `--confirm`: it should print `Nothing to repair.`
 
 The output holds real amounts, so do not paste it into issues or pull requests of this public repository.
+
+## Correct events that break the date order
+
+[ADR 0002](adr/0002-event-dates-never-go-backwards.md) refuses an event dated before the latest event of its stream, but it cannot change events stored earlier. This script lists every event, in any stream type, that is dated earlier than a lower version of the same stream, and corrects their dates when you ask it to. Like the repair above, it is a deliberate exception to leaving stored events unchanged.
+
+The corrected dates are not kept in the repository: you give them when you run the script, as `--date <stream id>:<version>=<YYYY-MM-DD>`, once for every event to correct. Only the date of an event changes: its version, time of day, type and data stay, and versions are never renumbered. The script refuses all corrections, and changes nothing, when one names an event that does not exist or leaves its stream out of order, so correct every listed event of a stream in one run. Removed events are ignored. A same-day event is not out of order.
+
+1. **Back up the database first.** `task backup db=<name>` from the repository root dumps the database of the `mankkoo-postgres` container; a database elsewhere needs its own backup. A correction cannot be undone from the application.
+2. Point the script at the database with `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME` and `DB_PASSWORD`, then list the events. Nothing is changed:
+
+    ```bash
+    cd services/mankkoo
+    uv run python -m mankkoo.scripts.fix_event_dates
+    ```
+
+3. Decide the right date of each listed event, then run again with the dates. Without `--confirm` it only shows what would change:
+
+    ```bash
+    uv run python -m mankkoo.scripts.fix_event_dates --date <stream id>:<version>=<YYYY-MM-DD> --date ...
+    ```
+
+4. Correct, which also rebuilds the views, by adding `--confirm` to the same command.
+5. Run it once more without arguments: it should print `Nothing to fix.`
+
+The output holds real dates and stream names, so do not paste it into issues or pull requests of this public repository.
