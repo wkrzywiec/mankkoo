@@ -18,7 +18,8 @@ def create_investment_event_entry(data: Dict[str, Any]) -> Tuple[Dict[str, Any],
         event_type = data.get("eventType")
         occured_at_str = data.get("occuredAt")
         units = data.get("units")
-        total_value = data.get("totalValue")
+        total_value = __as_float(data.get("totalValue"))
+        price_per_unit = __as_float(data.get("pricePerUnit"))
         comment = data.get("comment", "")
 
         if not stream_id:
@@ -46,9 +47,12 @@ def create_investment_event_entry(data: Dict[str, Any]) -> Tuple[Dict[str, Any],
             stream.subtype,
             events,
             str(event_type),
-            float(units) if units is not None else None,
-            float(total_value) if total_value is not None else None,
+            __as_float(units),
+            total_value,
             comment,
+            price_per_unit=price_per_unit,
+            counterparty=str(data.get("counterparty") or ""),
+            gold_source=str(data.get("goldSource") or ""),
         )
         if isinstance(outcome, calculation.Refusal):
             log.info(
@@ -87,6 +91,10 @@ def create_investment_event_entry(data: Dict[str, Any]) -> Tuple[Dict[str, Any],
     except Exception as ex:
         log.error(f"Failed to create investment event: {ex}", exc_info=True)
         return __failure(str(ex), 500)
+
+
+def __as_float(value: Any) -> float | None:
+    return None if value is None else float(value)
 
 
 def __failure(details: str, status: int = 400) -> Tuple[Dict[str, Any], int]:

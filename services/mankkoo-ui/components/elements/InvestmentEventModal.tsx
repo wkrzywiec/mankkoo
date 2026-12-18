@@ -8,6 +8,7 @@ import Swal from "sweetalert2";
 import Modal from "./Modal";
 import classes from "./InvestmentEventModal.module.css";
 import { API_BASE } from "@/api/ApiUrl";
+import { currencyFormat } from "@/utils/Formatter";
 import {
   InvestmentStreamResponse,
   CreateInvestmentEventRequest,
@@ -34,6 +35,9 @@ export default function InvestmentEventModal({
   const [occuredAt, setOccuredAt] = useState(defaultDate);
   const [units, setUnits] = useState("");
   const [totalValue, setTotalValue] = useState("");
+  const [pricePerUnit, setPricePerUnit] = useState("");
+  const [counterparty, setCounterparty] = useState("");
+  const [goldSource, setGoldSource] = useState("");
   const [comment, setComment] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -44,6 +48,16 @@ export default function InvestmentEventModal({
   const parseNumber = (value: string): number => {
     return parseFloat(value.replace(/,/g, "."));
   };
+
+  const isGold = selectedStream?.subtype === "gold";
+  const unitsName = isGold ? "Weight (g)" : "Units";
+  const unitsHeld = selectedStream?.units ?? 0;
+
+  // a price update is entered as a price per unit; the value is worked out from the units held
+  const resultingValue = useMemo(() => {
+    const price = parseNumber(pricePerUnit);
+    return Number.isNaN(price) ? undefined : price * unitsHeld;
+  }, [pricePerUnit, unitsHeld]);
 
   // Validation function
   const validateForm = (): boolean => {
@@ -56,16 +70,20 @@ export default function InvestmentEventModal({
       return false;
     }
     if (eventType === "price_update") {
-      const totalNum = parseFloat(sanitizedTotalValue);
-      if (!totalValue || isNaN(totalNum) || totalNum <= 0) {
-        setErrorMessage("Total value must be greater than 0");
+      const priceNum = parseNumber(pricePerUnit);
+      if (!pricePerUnit || isNaN(priceNum) || priceNum <= 0) {
+        setErrorMessage("Price per unit must be greater than 0");
+        return false;
+      }
+      if (unitsHeld <= 0) {
+        setErrorMessage(`There are no ${isGold ? "grams" : "units"} held to update the price of`);
         return false;
       }
     } else {
       const unitsNum = parseFloat(sanitizedUnits);
       const totalNum = parseFloat(sanitizedTotalValue);
       if (!units || isNaN(unitsNum) || unitsNum <= 0) {
-        setErrorMessage("Units must be greater than 0");
+        setErrorMessage(`${unitsName} must be greater than 0`);
         return false;
       }
       if (!totalValue || isNaN(totalNum) || totalNum <= 0) {
@@ -82,6 +100,9 @@ export default function InvestmentEventModal({
     setOccuredAt(defaultDate);
     setUnits("");
     setTotalValue("");
+    setPricePerUnit("");
+    setCounterparty("");
+    setGoldSource("");
     setComment("");
     setErrorMessage("");
     setIsSubmitting(false);
@@ -108,10 +129,18 @@ export default function InvestmentEventModal({
       streamId: selectedStream.id,
       eventType: eventType,
       occuredAt: occuredAt,
-      units: eventType !== "price_update" ? parseNumber(units) : undefined,
-      totalValue: parseNumber(totalValue),
       comment: comment.trim()
     };
+    if (eventType === "price_update") {
+      requestBody.pricePerUnit = parseNumber(pricePerUnit);
+    } else {
+      requestBody.units = parseNumber(units);
+      requestBody.totalValue = parseNumber(totalValue);
+      if (isGold) {
+        requestBody.counterparty = counterparty.trim();
+        requestBody.goldSource = goldSource.trim();
+      }
+    }
 
     try {
       const response = await axios.post<CreateInvestmentEventResponse>(
@@ -208,7 +237,7 @@ export default function InvestmentEventModal({
         {eventType !== "price_update" && (
           <>
             <div className={classes.formGroup}>
-              <label htmlFor="units">Units</label>
+              <label htmlFor="units">{unitsName}</label>
               <input
                 type="number"
                 id="units"
@@ -242,21 +271,58 @@ export default function InvestmentEventModal({
         )}
 
         {eventType === "price_update" && (
-          <div className={classes.formGroup}>
-            <label htmlFor="totalValuePriceUpdate">Total Value (PLN)</label>
-            <input
-              type="number"
-              id="totalValuePriceUpdate"
-              value={totalValue}
-              inputMode="decimal"
-              onChange={(e) => setTotalValue(e.target.value)}
-              disabled={isSubmitting}
-              placeholder="0.00"
-              step="0.01"
-              min="0"
-              className={classes.input}
-            />
-          </div>
+          <>
+            <div className={classes.formGroup}>
+              <label htmlFor="pricePerUnit">{isGold ? "Price per gram (PLN)" : "Price per unit (PLN)"}</label>
+              <input
+                type="number"
+                id="pricePerUnit"
+                value={pricePerUnit}
+                inputMode="decimal"
+                onChange={(e) => setPricePerUnit(e.target.value)}
+                disabled={isSubmitting}
+                placeholder="0.00"
+                step="0.01"
+                min="0"
+                className={classes.input}
+              />
+            </div>
+            <p>
+              {isGold ? "Weight held" : "Units held"}: <b>{unitsHeld}</b>
+              {" · "}
+              Resulting value: <b>{resultingValue === undefined ? "-" : currencyFormat(resultingValue)}</b>
+            </p>
+          </>
+        )}
+
+        {isGold && eventType !== "price_update" && (
+          <>
+            <div className={classes.formGroup}>
+              <label htmlFor="counterparty">{eventType === "buy" ? "Seller (optional)" : "Buyer (optional)"}</label>
+              <input
+                type="text"
+                id="counterparty"
+                value={counterparty}
+                onChange={(e) => setCounterparty(e.target.value)}
+                disabled={isSubmitting}
+                maxLength={200}
+                className={classes.input}
+              />
+            </div>
+
+            <div className={classes.formGroup}>
+              <label htmlFor="goldSource">Gold source (optional)</label>
+              <input
+                type="text"
+                id="goldSource"
+                value={goldSource}
+                onChange={(e) => setGoldSource(e.target.value)}
+                disabled={isSubmitting}
+                maxLength={200}
+                className={classes.input}
+              />
+            </div>
+          </>
         )}
 
         <div className={classes.formGroup}>

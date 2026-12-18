@@ -134,9 +134,17 @@ def test_an_event_shows_its_own_quantity_price_and_money(
     )
 
 
-def record(action, units=None, total_value=None, events=(), subtype="ETF", comment=""):
+def record(
+    action,
+    units=None,
+    total_value=None,
+    events=(),
+    subtype="ETF",
+    comment="",
+    **details,
+):
     return calculation.record(
-        subtype, list(events), action, units, total_value, comment
+        subtype, list(events), action, units, total_value, comment, **details
     )
 
 
@@ -169,13 +177,6 @@ HELD = [bought(1000, 1000, 10)]
             ),
         ),
         (
-            "ETF",
-            "price_update",
-            None,
-            1200,
-            new_event("ETFPriced", balance=1200, pricePerUnit=120),
-        ),
-        (
             "treasury_bonds",
             "buy",
             5,
@@ -201,20 +202,115 @@ HELD = [bought(1000, 1000, 10)]
                 pricePerUnit=120,
             ),
         ),
-        # the units held are saved with a bond price update and not counted again
-        (
-            "treasury_bonds",
-            "price_update",
-            None,
-            1200,
-            new_event("TreasuryBondsPriced", balance=1200, units=10, pricePerUnit=120),
-        ),
     ],
 )
 def test_record_returns_the_event_to_store(
     subtype, action, units, total_value, expected
 ):
     assert record(action, units, total_value, HELD, subtype) == expected
+
+
+@pytest.mark.parametrize(
+    "subtype, expected",
+    [
+        ("ETF", new_event("ETFPriced", balance=1200, pricePerUnit=120)),
+        # the units held are saved with a bond price update and not counted again
+        (
+            "treasury_bonds",
+            new_event("TreasuryBondsPriced", balance=1200, units=10, pricePerUnit=120),
+        ),
+    ],
+)
+def test_a_price_update_is_a_price_per_unit_and_the_value_is_worked_out(
+    subtype, expected
+):
+    outcome = record("price_update", events=HELD, subtype=subtype, price_per_unit=120)
+
+    assert outcome == expected
+
+
+GOLD_HELD = [Recorded("GoldBought", {"totalValue": 3000, "weight": 10})]
+
+
+def test_a_gold_purchase_saves_the_weight_held_afterwards_and_who_it_came_from():
+    outcome = record(
+        "buy",
+        5,
+        1750,
+        GOLD_HELD,
+        "gold",
+        counterparty="Mint",
+        gold_source="1oz coin",
+    )
+
+    assert outcome == new_event(
+        "GoldBought",
+        totalValue=1750,
+        balance=4750,
+        weight=5,
+        totalWeight=15,
+        unitPrice=350,
+        seller="Mint",
+        goldSource="1oz coin",
+    )
+
+
+def test_a_gold_sale_saves_the_weight_left_and_who_bought_it():
+    outcome = record("sell", 4, 1400, GOLD_HELD, "gold", counterparty="Dealer")
+
+    assert outcome == new_event(
+        "GoldSold",
+        totalValue=1400,
+        balance=1800,
+        weight=4,
+        totalWeight=6,
+        unitPrice=350,
+        buyer="Dealer",
+        goldSource="",
+    )
+
+
+def test_a_gold_price_update_is_a_price_per_unit_of_weight():
+    outcome = record(
+        "price_update", events=GOLD_HELD, subtype="gold", price_per_unit=320
+    )
+
+    assert outcome == new_event(
+        "GoldPriced", balance=3200, totalWeight=10, unitPrice=320
+    )
+
+
+def test_the_seller_and_the_source_of_gold_are_optional():
+    data = record("buy", 5, 1750, GOLD_HELD, "gold").data
+
+    assert (data["seller"], data["goldSource"]) == ("", "")
+
+
+def test_gold_cannot_be_sold_beyond_the_weight_held():
+    assert record("sell", 11, 1, GOLD_HELD, "gold") == Refusal(
+        "Cannot sell more units than currently owned"
+    )
+
+
+def test_gold_bought_and_priced_is_valued_by_weight():
+    events = [
+        *GOLD_HELD,
+        Recorded(
+            "GoldPriced",
+            record(
+                "price_update", events=GOLD_HELD, subtype="gold", price_per_unit=320
+            ).data,
+        ),
+    ]
+
+    last = calculation.history("investment", events)[-1]
+
+    assert (last.units, last.deposited, last.current_value, last.profit) == (
+        10,
+        3000,
+        3200,
+        200,
+    )
 
 
 def test_record_keeps_the_comment():
@@ -246,21 +342,14 @@ def test_units_bought_in_fractions_can_all_be_sold():
 @pytest.mark.parametrize(
     "subtype, action, units, total_value, reason",
     [
-        ("gold", "buy", 1, 1, "Unsupported investment subtype: gold"),
+        # term deposits and investment funds are no longer recorded
+        ("deposit", "buy", 1, 1, "Unsupported investment subtype: deposit"),
         ("ETF", "gift", 1, 1, "Invalid event type: gift"),
         ("ETF", "buy", None, 1, "Missing required fields for buy/sell event"),
         ("ETF", "sell", 1, None, "Missing required fields for buy/sell event"),
         ("ETF", "buy", 0, 1, "Units must be greater than zero"),
         ("ETF", "sell", 1, 0, "Total value must be greater than zero"),
         ("ETF", "sell", 11, 1, "Cannot sell more units than currently owned"),
-        (
-            "ETF",
-            "price_update",
-            None,
-            None,
-            "Missing required fields for price update event",
-        ),
-        ("ETF", "price_update", None, -1, "Total value must be greater than zero"),
     ],
 )
 def test_record_gives_the_reason_for_refusing(
@@ -269,8 +358,24 @@ def test_record_gives_the_reason_for_refusing(
     assert record(action, units, total_value, HELD, subtype) == Refusal(reason)
 
 
+@pytest.mark.parametrize(
+    "price_per_unit, reason",
+    [
+        (None, "Missing required fields for price update event"),
+        (0, "Price per unit must be greater than zero"),
+        (-1, "Price per unit must be greater than zero"),
+    ],
+)
+def test_price_update_is_refused_without_a_positive_price_per_unit(
+    price_per_unit, reason
+):
+    outcome = record("price_update", events=HELD, price_per_unit=price_per_unit)
+
+    assert outcome == Refusal(reason)
+
+
 def test_price_update_is_refused_when_nothing_is_held():
-    assert record("price_update", total_value=100) == Refusal(
+    assert record("price_update", price_per_unit=10) == Refusal(
         "Cannot update price without owned units"
     )
 
@@ -467,3 +572,44 @@ def test_a_sale_of_more_units_than_held_is_refused_after_repeated_price_updates(
     )
 
     assert outcome == Refusal("Cannot sell more units than currently owned")
+
+
+def _profit_of(*histories):
+    last_positions = [calculation.history("stocks", events)[-1] for events in histories]
+    return calculation.profit_of(last_positions)
+
+
+def test_profit_of_sums_deposited_value_and_profit_of_investments():
+    result = _profit_of(
+        [bought(1000, 1000, 10), priced(1500)],
+        [bought(500, 500, 5), priced(400)],
+    )
+
+    assert (result.deposited, result.value, result.profit) == (1500, 1900, 400)
+    assert result.percentage == Decimal("0.2667")
+
+
+@pytest.mark.parametrize("money_received", [1000, 1200])
+def test_profit_percentage_is_missing_when_deposited_is_zero_or_negative(
+    money_received,
+):
+    sale = Recorded("ETFSold", {"totalValue": money_received, "units": -10})
+
+    result = _profit_of([bought(1000, 1000, 10), sale])
+
+    assert result.deposited == 1000 - money_received
+    assert result.profit == money_received - 1000
+    assert result.percentage is None
+
+
+def test_profit_of_nothing_is_zero_without_a_percentage():
+    result = calculation.profit_of([])
+
+    assert (result.deposited, result.value, result.profit) == (0, 0, 0)
+    assert result.percentage is None
+
+
+def test_profit_of_rounds_to_grosze():
+    result = _profit_of([bought("100.005", 0, 1)])
+
+    assert result.deposited == Decimal("100.01")

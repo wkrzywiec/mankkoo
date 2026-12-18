@@ -23,6 +23,7 @@ import { addEventRequiredProps, createStreamPossibleSubtypes, createStreamRequir
 
 // Constants moved outside component to prevent recreation on each render
 const WALLET_LABEL = 'wallet'
+const INVESTMENT_STREAM_TYPES = ['investment', 'stocks']
 const STREAMS_HEADERS = [['Subtype', 'Bank', 'Name', 'Wallet']]
 const STREAMS_DETAILS_HEADERS = [['Property', 'Value']]
 const EVENTS_HEADERS = [['Event Type', 'Occured At', 'Data']]
@@ -258,6 +259,12 @@ export default function Streams() {
         title: 'Stream was not selected',
         text: 'Selected a stream from a list and then click the "Add Event" button.',
         icon: 'warning',
+        confirmButtonText: 'Ok'})
+    } else if (INVESTMENT_STREAM_TYPES.includes(streamDetails.type)) {
+      MySwal.fire({
+        title: 'Events of investments are recorded elsewhere',
+        text: 'Select the investment on the Investments page and click "Add Transaction" there.',
+        icon: 'info',
         confirmButtonText: 'Ok'})
     } else {
       setAddEventModalOpen(true)

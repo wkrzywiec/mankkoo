@@ -19,23 +19,9 @@ export const addEventRequiredProps: Record<string,  Record<string, string[]>> = 
         "MoneyWithdrawn": ["amount", "currency", "title"],
         "MoneyDeposited": ["amount", "currency", "title"],
     },
-    "investment": {
-        "TreasuryBondsBought": ["balance", "totalValue", "currency", "units", "pricePerUnit"],
-        "TreasuryBondsMatured": ["balance", "totalValue", "currency", "units", "pricePerUnit"],
-        "TreasuryBondsPriced": ["balance", "currency", "units", "pricePerUnit"],
-        "TermDepositOpened": ["balance", "amount", "currency"],
-        "TermDepositFinished": ["balance", "amount", "currency"],
-        "InvestmentFundBought": ["balance", "totalValue", "currency"],
-        "InvestmentFundSold": ["balance", "totalValue", "currency"],
-        "GoldBought": ["balance", "totalValue", "currency", "weight", "totalWeight", "unitPrice", "seller", "goldSource"],
-        "GoldSold": ["balance", "totalValue", "currency", "weight", "totalWeight", "unitPrice", "buyer", "goldSource", "comment"],
-        "GoldPriced": ["balance", "currency", "totalWeight", "unitPrice"],
-    },
-    "stocks": {
-        "ETFBought": ["averagePrice" ,"balance", "currency", "totalValue", "units"],
-        "ETFSold": ["averagePrice" ,"balance", "comment", "currency", "totalValue", "units"],
-        "ETFPriced": ["averagePrice" ,"balance", "currency", "units"],
-    },
+    // investment events are recorded in the investment form on the Investments page
+    "investment": {},
+    "stocks": {},
     "retirement": {
         "MoneyWithdrawn": ["amount", "currency", "title"],
         "MoneyDeposited": ["amount", "currency", "title"],

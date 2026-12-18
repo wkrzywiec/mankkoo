@@ -130,7 +130,7 @@ def test_create_etf_priced_event_sets_price_per_unit():
             "streamId": str(stream.id),
             "eventType": "price_update",
             "occuredAt": "2026-02-22",
-            "totalValue": 1500.0,
+            "pricePerUnit": 150.0,
         }
     )
 
@@ -266,7 +266,7 @@ def test_create_treasury_bonds_priced_event_sets_price_per_unit():
             "streamId": str(stream.id),
             "eventType": "price_update",
             "occuredAt": "2026-02-25",
-            "totalValue": 1500.0,
+            "pricePerUnit": 150.0,
         }
     )
 
