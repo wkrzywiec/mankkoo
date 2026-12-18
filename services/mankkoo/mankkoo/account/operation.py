@@ -40,6 +40,79 @@ def record(event_type: str, data: dict, previous_balance: float) -> dict | Refus
     }
 
 
+@dataclass(frozen=True)
+class StoredEvent:
+    version: int
+    event_type: str
+    data: dict
+
+
+@dataclass(frozen=True)
+class Fix:
+    version: int
+    data: dict
+
+
+@dataclass(frozen=True)
+class Mismatch:
+    """A stored balance that does not follow from the repaired one before it."""
+
+    version: int
+    expected: float
+    stored: float
+
+
+@dataclass(frozen=True)
+class Unrepairable:
+    """An event whose balance cannot be worked out, so the rest of its stream is left alone."""
+
+    version: int
+    reason: str
+
+
+@dataclass(frozen=True)
+class Repair:
+    fixes: list[Fix]
+    mismatches: list[Mismatch]
+    unrepairable: list[Unrepairable]
+
+
+def repair(events: Iterable[StoredEvent]) -> Repair:
+    """What to store for deposits and withdrawals that have no balance, given a stream's events in version order.
+
+    Balances already stored are never changed. The first one after a repair is compared with
+    what the repaired balance leads to, and reported when they differ.
+    """
+    fixes: list[Fix] = []
+    mismatches: list[Mismatch] = []
+    balance = Decimal(0)
+    repaired = False
+    for event in events:
+        stored = __money(event.data.get("balance"))
+        if event.event_type in _DIRECTIONS and stored is None:
+            data = record(event.event_type, event.data, float(balance))
+            if isinstance(data, Refusal):
+                return Repair(
+                    fixes, mismatches, [Unrepairable(event.version, data.reason)]
+                )
+            fixes.append(Fix(event.version, data))
+            balance = Decimal(str(data["balance"]))
+            repaired = True
+            continue
+        if stored is not None:
+            if repaired and event.event_type in _DIRECTIONS:
+                moved = __signed_amount(
+                    event.event_type, event.data.get("amount")
+                ) or Decimal(0)
+                if balance + moved != stored:
+                    mismatches.append(
+                        Mismatch(event.version, float(balance + moved), float(stored))
+                    )
+            balance = stored
+            repaired = False
+    return Repair(fixes, mismatches, [])
+
+
 def balance_after(events: Iterable[tuple[str, Any, Any]]) -> Decimal:
     """Balance after (event type, amount, saved balance) rows given in version order.
 

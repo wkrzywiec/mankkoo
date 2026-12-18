@@ -49,6 +49,7 @@ mankkoo/              # application source
     calculation.py    # investment figure rules, no DB (docs/adr/0001)
     investment.py     # records investment form actions
     investment_db.py  # fetches investment events and lists
+  scripts/            # one-off repair scripts, run by hand (docs/scripts.md)
   stream/
     stream_db.py
   util/
