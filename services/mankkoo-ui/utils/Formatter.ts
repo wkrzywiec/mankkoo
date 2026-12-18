@@ -23,6 +23,17 @@ export function percentage(value?: number | null): string {
   return per.toLocaleString("pl-PL", {style: "percent", maximumFractionDigits: 2});
 }
 
+const NO_PROFIT_PERCENTAGE = "—";
+
+// Profit divided by Deposited, a dash when Deposited is zero or negative
+export function profitPercentage(deposited: number, profit: number): string {
+  return deposited > 0 ? percentage(profit / deposited) : NO_PROFIT_PERCENTAGE;
+}
+
+export function profitPercentageOf(share: number | null): string {
+  return share === null ? NO_PROFIT_PERCENTAGE : percentage(share);
+}
+
 export function walletName(wallet: string | null): string {
   // views stored before the backend named money without a wallet still hold null
   return wallet || "No wallet";

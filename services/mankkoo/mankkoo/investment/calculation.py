@@ -187,6 +187,34 @@ def history(stream_type: str, events: Sequence[RecordedEvent]) -> list[Position]
     return [Position(stream_type, events, index) for index in range(len(events))]
 
 
+@dataclass(frozen=True)
+class Profit:
+    """Deposited, Current value and Profit of investments read together, to the grosz."""
+
+    deposited: Decimal
+    value: Decimal
+    profit: Decimal
+    # Profit as a share of Deposited; missing when Deposited is zero or negative
+    percentage: Decimal | None
+
+
+def profit_of(positions: Iterable[Position]) -> Profit:
+    """The figures of the given positions added up, for one investment or a group of them."""
+    positions = list(positions)
+    deposited = sum((p.deposited for p in positions), Decimal(0))
+    value = sum((p.current_value for p in positions), Decimal(0))
+    percentage = None
+    if deposited > 0:
+        share = (value - deposited) / deposited
+        percentage = share.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+    return Profit(
+        deposited=_to_grosze(deposited),
+        value=_to_grosze(value),
+        profit=_to_grosze(value - deposited),
+        percentage=percentage,
+    )
+
+
 def record(
     subtype: str,
     event_history: Sequence[RecordedEvent],

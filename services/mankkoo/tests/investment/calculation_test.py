@@ -467,3 +467,50 @@ def test_a_sale_of_more_units_than_held_is_refused_after_repeated_price_updates(
     )
 
     assert outcome == Refusal("Cannot sell more units than currently owned")
+
+
+def _profit_of(*histories):
+    last_positions = [calculation.history("stocks", events)[-1] for events in histories]
+    return calculation.profit_of(last_positions)
+
+
+def test_profit_of_sums_deposited_value_and_profit_of_investments():
+    result = _profit_of(
+        [bought(1000, 1000, 10), priced(1500)],
+        [bought(500, 500, 5), priced(400)],
+    )
+
+    assert (result.deposited, result.value, result.profit) == (1500, 1900, 400)
+    assert result.percentage == Decimal("0.2667")
+
+
+def test_profit_of_gives_profit_percentage_as_a_share_of_deposited():
+    result = _profit_of([bought(200, 200, 2), priced(250)])
+
+    assert result.percentage == Decimal("0.25")
+
+
+@pytest.mark.parametrize("money_received", [1000, 1200])
+def test_profit_percentage_is_missing_when_deposited_is_zero_or_negative(
+    money_received,
+):
+    sale = Recorded("ETFSold", {"totalValue": money_received, "units": -10})
+
+    result = _profit_of([bought(1000, 1000, 10), sale])
+
+    assert result.deposited == 1000 - money_received
+    assert result.profit == money_received - 1000
+    assert result.percentage is None
+
+
+def test_profit_of_nothing_is_zero_without_a_percentage():
+    result = calculation.profit_of([])
+
+    assert (result.deposited, result.value, result.profit) == (0, 0, 0)
+    assert result.percentage is None
+
+
+def test_profit_of_rounds_to_grosze():
+    result = _profit_of([bought("100.005", 0, 1)])
+
+    assert result.deposited == Decimal("100.01")

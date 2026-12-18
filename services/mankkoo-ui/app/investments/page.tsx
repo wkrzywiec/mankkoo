@@ -7,13 +7,13 @@ import Indicator from "@/components/elements/Indicator";
 import TileHeader from "@/components/elements/TileHeader";
 import PieChart, { PieChartData } from "@/components/charts/Piechart";
 import TabList from "@/components/elements/TabList";
-import { currencyFormat, percentage, walletName } from "@/utils/Formatter";
+import { currencyFormat, percentage, profitPercentage, profitPercentageOf, walletName } from "@/utils/Formatter";
 import { useInvestmentsData } from "./useInvestmentsData";
 import { TableData } from "@/components/charts/Table";
 import Loader from "@/components/elements/Loader";
 import { useWallets } from "./useWallets";
 import DiversificationSection from "./DiversificationSection";
-import { InvestmentTypesDistributionPerWalletItem } from "@/api/InvestmentsPageResponses";
+import { InvestmentTypesDistributionPerWalletItem, ProfitFigures } from "@/api/InvestmentsPageResponses";
 import InvestmentEventModal from "@/components/elements/InvestmentEventModal";
 import Button from "@/components/elements/Button";
 import EmptyState from "@/components/elements/EmptyState";
@@ -21,6 +21,9 @@ import EmptyState from "@/components/elements/EmptyState";
 const Table = dynamic(() => import("@/components/charts/Table"), { ssr: false });
 const DepositedVsValueLineChart = dynamic(() => import("@/components/charts/DepositedVsValueLineChart"), { ssr: false });
 const DepositedVsValueBarChart = dynamic(() => import("@/components/charts/DepositedVsValueBarChart"), { ssr: false });
+
+// a savings account is listed without Profit
+const moneyOrDash = (value: number | null) => value === null ? "—" : currencyFormat(value);
 
 export default function Investments() {
   const [selectedWalletIdx, setSelectedWalletIdx] = useState(0);
@@ -39,6 +42,8 @@ export default function Investments() {
     walletsDistribution,
     investmentsInWallet,
     isFetchingInvestmentsInWallet,
+    walletProfit,
+    isFetchingWalletProfit,
     investmentTypeDistributionPerWallet,
     investmentTransactions,
     isFetchingInvestmentTransactions,
@@ -112,18 +117,36 @@ export default function Investments() {
     }
   }, [walletsDistribution, isFetchingWalletsDistribution])
 
-  const investmentsTableData = useMemo<TableData>(() => ({
-    hasHeader: true,
-    boldLastRow: false,
-    colorsColumnIdx: -1,
-    data: [
-      ["Name", "Type", "Balance", "Subtype"],
-      ...(investmentsInWallet ?? []).map(inv => [inv.name, inv.investmentType, currencyFormat(inv.balance), inv.subtype])
-    ],
-    currencyColumnIdx: -1
-  }), [investmentsInWallet]);
+  const investmentsTableData = useMemo<TableData>(() => {
+    const profitRow = (label: string, figures: ProfitFigures) => [
+      label, "", "",
+      currencyFormat(figures.deposited), currencyFormat(figures.value), currencyFormat(figures.profit),
+      profitPercentageOf(figures.profitPercentage),
+    ];
+    return {
+      hasHeader: true,
+      // the last row is the wallet total, once it is loaded
+      boldLastRow: !!walletProfit,
+      colorsColumnIdx: -1,
+      data: [
+        ["Name", "Type", "Subtype", "Deposited", "Current Value", "Profit", "Profit %"],
+        ...(investmentsInWallet ?? []).map(inv => [
+          inv.name, inv.investmentType, inv.subtype,
+          moneyOrDash(inv.deposited), currencyFormat(inv.balance), moneyOrDash(inv.profit), profitPercentageOf(inv.profitPercentage),
+        ]),
+        ...(walletProfit?.closed ? [profitRow("Closed investments", walletProfit.closed)] : []),
+        ...(walletProfit ? [profitRow("Total", walletProfit.total)] : []),
+      ],
+      currencyColumnIdx: -1
+    };
+  }, [investmentsInWallet, walletProfit]);
 
-  const investmentsRowIds = useMemo(() => (investmentsInWallet ?? []).map(inv => inv.id), [investmentsInWallet]);
+  // the closed investments and total rows have an empty id, so that clicking them selects nothing
+  const investmentsRowIds = useMemo(() => [
+    ...(investmentsInWallet ?? []).map(inv => inv.id),
+    ...(walletProfit?.closed ? [""] : []),
+    ...(walletProfit ? [""] : []),
+  ], [investmentsInWallet, walletProfit]);
 
   const selectedInvestment = useMemo(
     () => investmentsInWallet?.find(inv => inv.id === selectedInvestmentId),
@@ -200,20 +223,21 @@ export default function Investments() {
     return depositedVsValueHistory.types;
   }, [depositedVsValueHistory]);
 
-  // Derived: overall gain indicator (total value - total deposited, all time)
-  const overallGain = useMemo(() => {
+  // Derived: overall Profit indicator (total value - total deposited, all time)
+  const overallProfit = useMemo(() => {
     const total = depositedVsValueHistory?.types?.["total"];
     if (!total || total.deposited.length === 0) return null;
     const lastDeposited = total.deposited[total.deposited.length - 1];
     const lastValue = total.value[total.value.length - 1];
-    if (lastDeposited === 0) return null;
-    const gainAmt = lastValue - lastDeposited;
-    const gainPct = (gainAmt / lastDeposited) * 100;
-    return { amount: gainAmt, pct: gainPct };
+    // no share of Deposited can be taken when it is zero or negative
+    if (lastDeposited <= 0) return null;
+    const profitAmt = lastValue - lastDeposited;
+    const profitPct = (profitAmt / lastDeposited) * 100;
+    return { amount: profitAmt, pct: profitPct };
   }, [depositedVsValueHistory]);
 
-  // Derived: year-to-year gain indicator (market gain only, excluding new deposits in the period)
-  const yearToYearGain = useMemo(() => {
+  // Derived: year-to-year Profit indicator (market profit only, excluding new deposits in the period)
+  const yearToYearProfit = useMemo(() => {
     const total = depositedVsValueHistory?.types?.["total"];
     const dates = depositedVsValueHistory?.dates;
     if (!total || !dates || dates.length < 2) return null;
@@ -229,50 +253,48 @@ export default function Investments() {
     const depositedNow = total.deposited[total.deposited.length - 1];
     const depositedThen = total.deposited[targetIdx];
     if (valueThen === 0) return null;
-    // Subtract new deposits made in the period so only market gain is shown
+    // Subtract new deposits made in the period so only market profit is shown
     const newDeposits = depositedNow - depositedThen;
-    const gainAmt = (valueNow - valueThen) - newDeposits;
-    const gainPct = (gainAmt / valueThen) * 100;
-    return { amount: gainAmt, pct: gainPct };
+    const profitAmt = (valueNow - valueThen) - newDeposits;
+    const profitPct = (profitAmt / valueThen) * 100;
+    return { amount: profitAmt, pct: profitPct };
   }, [depositedVsValueHistory]);
 
   // Derived: deposited vs value table by type
   const depositedVsValueTableData = useMemo<TableData>(() => {
     if (!depositedVsValue || depositedVsValue.length === 0) return { data: [], hasHeader: true, boldLastRow: true, currencyColumnIdx: -1, colorsColumnIdx: -1 };
-    const gainPct = (dep: number, val: number) => dep === 0 ? "—" : percentage((val - dep) / dep);
     const rows: string[][] = [
-      ["Type", "Deposited", "Current Value", "Gain", "Gain %"],
+      ["Type", "Deposited", "Current Value", "Profit", "Profit %"],
       ...depositedVsValue.map(item => [
         item.type,
         currencyFormat(item.deposited),
         currencyFormat(item.value),
         currencyFormat(item.value - item.deposited),
-        gainPct(item.deposited, item.value),
+        profitPercentage(item.deposited, item.value - item.deposited),
       ]),
     ];
     const totalDeposited = depositedVsValue.reduce((s, i) => s + i.deposited, 0);
     const totalValue = depositedVsValue.reduce((s, i) => s + i.value, 0);
-    rows.push(["Total", currencyFormat(totalDeposited), currencyFormat(totalValue), currencyFormat(totalValue - totalDeposited), gainPct(totalDeposited, totalValue)]);
+    rows.push(["Total", currencyFormat(totalDeposited), currencyFormat(totalValue), currencyFormat(totalValue - totalDeposited), profitPercentage(totalDeposited, totalValue - totalDeposited)]);
     return { data: rows, hasHeader: true, boldLastRow: true, currencyColumnIdx: -1, colorsColumnIdx: -1 };
   }, [depositedVsValue]);
 
   // Derived: deposited vs value table by wallet
   const depositedVsValuePerWalletTableData = useMemo<TableData>(() => {
     if (!depositedVsValuePerWallet || depositedVsValuePerWallet.length === 0) return { data: [], hasHeader: true, boldLastRow: true, currencyColumnIdx: -1, colorsColumnIdx: -1 };
-    const gainPct = (dep: number, val: number) => dep === 0 ? "—" : percentage((val - dep) / dep);
     const rows: string[][] = [
-      ["Wallet", "Deposited", "Current Value", "Gain", "Gain %"],
+      ["Wallet", "Deposited", "Current Value", "Profit", "Profit %"],
       ...depositedVsValuePerWallet.map(item => [
         walletName(item.wallet),
         currencyFormat(item.deposited),
         currencyFormat(item.value),
         currencyFormat(item.value - item.deposited),
-        gainPct(item.deposited, item.value),
+        profitPercentage(item.deposited, item.value - item.deposited),
       ]),
     ];
     const totalDeposited = depositedVsValuePerWallet.reduce((s, i) => s + i.deposited, 0);
     const totalValue = depositedVsValuePerWallet.reduce((s, i) => s + i.value, 0);
-    rows.push(["Total", currencyFormat(totalDeposited), currencyFormat(totalValue), currencyFormat(totalValue - totalDeposited), gainPct(totalDeposited, totalValue)]);
+    rows.push(["Total", currencyFormat(totalDeposited), currencyFormat(totalValue), currencyFormat(totalValue - totalDeposited), profitPercentage(totalDeposited, totalValue - totalDeposited)]);
     return { data: rows, hasHeader: true, boldLastRow: true, currencyColumnIdx: -1, colorsColumnIdx: -1 };
   }, [depositedVsValuePerWallet]);
 
@@ -289,16 +311,16 @@ export default function Investments() {
 
     return (
       <div className="mainContainer">
-        <div className="gridItem span2Columns span2Rows">
-          <TileHeader headline="Investments" subHeadline={`List of active investments in the '${walletName}' wallet.`} />
-          {isFetchingInvestmentsInWallet ? <Loader /> :
+        <div className="gridItem span4Columns">
+          <TileHeader headline="Investments" subHeadline={`Active investments in the '${walletName}' wallet with their Profit. The total covers every investment of the wallet, but not savings accounts.`} />
+          {isFetchingInvestmentsInWallet || isFetchingWalletProfit ? <Loader /> :
             <Table data={investmentsTableData.data}
               hasHeader={investmentsTableData.hasHeader}
               boldLastRow={investmentsTableData.boldLastRow}
               currencyColumnIdx={investmentsTableData.currencyColumnIdx}
               colorsColumnIdx={investmentsTableData.colorsColumnIdx}
               rowIds={investmentsRowIds}
-              onRowClick={setSelectedInvestmentId}
+              onRowClick={id => { if (id !== "") setSelectedInvestmentId(id); }}
             />
           }
         </div>
@@ -341,7 +363,7 @@ export default function Investments() {
   }, [
     investmentsTableData, isFetchingInvestmentsInWallet, invTypeDistPerWalletPie, invTypeDistPerWalletTable,
     investmentsRowIds, selectedInvestmentId, selectedInvestment, transactionsTableData, isFetchingInvestmentTransactions,
-    depositedVsValueHistoryByTypePerWallet,
+    isFetchingWalletProfit, depositedVsValueHistoryByTypePerWallet,
   ]);
 
   return (
@@ -360,16 +382,16 @@ export default function Investments() {
       </div>
       <div className="gridItem">
         <Indicator
-          headline="Total Results (all time)"
-          text={overallGain ? `${currencyFormat(overallGain.amount)} (${overallGain.pct.toFixed(1)}%)` : "no data"}
-          textColor={overallGain ? (overallGain.amount >= 0 ? "#659B5E" : "#ED6B53") : undefined}
+          headline="Total Profit (all time)"
+          text={overallProfit ? `${currencyFormat(overallProfit.amount)} (${overallProfit.pct.toFixed(1)}%)` : "no data"}
+          textColor={overallProfit ? (overallProfit.amount >= 0 ? "#659B5E" : "#ED6B53") : undefined}
         />
       </div>
       <div className="gridItem">
         <Indicator
-          headline="Total Results (year-to-year)"
-          text={yearToYearGain ? `${currencyFormat(yearToYearGain.amount)} (${yearToYearGain.pct.toFixed(1)}%)` : "no data"}
-          textColor={yearToYearGain ? (yearToYearGain.amount >= 0 ? "#659B5E" : "#ED6B53") : undefined}
+          headline="Total Profit (year-to-year)"
+          text={yearToYearProfit ? `${currencyFormat(yearToYearProfit.amount)} (${yearToYearProfit.pct.toFixed(1)}%)` : "no data"}
+          textColor={yearToYearProfit ? (yearToYearProfit.amount >= 0 ? "#659B5E" : "#ED6B53") : undefined}
         />
       </div>
       <div className="gridItem">
@@ -411,14 +433,14 @@ export default function Investments() {
       </div>
 
       <div className="gridItem span2Columns">
-        <TileHeader headline="Results by Type" subHeadline="Deposited vs current market value for each investment type." />
+        <TileHeader headline="Profit by Type" subHeadline="Deposited vs current market value for each investment type." />
         {isFetchingDepositedVsValue
           ? <Loader />
           : <Table data={depositedVsValueTableData.data} hasHeader boldLastRow currencyColumnIdx={-1} colorsColumnIdx={-1} />}
       </div>
 
       <div className="gridItem span2Columns">
-        <TileHeader headline="Results by Wallet" subHeadline="Deposited vs current market value across all wallets." />
+        <TileHeader headline="Profit by Wallet" subHeadline="Deposited vs current market value across all wallets." />
         {isFetchingDepositedVsValuePerWallet
           ? <Loader />
           : <Table data={depositedVsValuePerWalletTableData.data} hasHeader boldLastRow currencyColumnIdx={-1} colorsColumnIdx={-1} />}
