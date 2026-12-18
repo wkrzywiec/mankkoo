@@ -30,3 +30,13 @@ def journey(mv):
     rows = mv.sql(f"select type, data->>'amount', data->>'balance' from events where stream_id = '{account}' order by version")
     mv.check("(3 rows)" in rows and "1209.5" in rows, "three events stored, last balance 1209.5")
     mv.eventually(lambda: mv.api("GET", "api/main/indicators")["savings"] == before + 209.5, f"Overview figures include the import: savings {before + 209.5}")
+
+    # the same file again: its rows are older than the latest event, so the whole file is refused
+    mv.page.locator("#upload-transactions").set_input_files(csv)
+    popup = mv.page.locator(".swal2-popup")
+    popup.locator(".swal2-title", has_text="Error!").wait_for(timeout=15000)
+    text = popup.inner_text()
+    mv.check("The file was not imported, nothing was stored." in text and "An event cannot be dated before it." in text, "a second import of the same file is refused with the reason")
+    mv.accept_alert("Error!", "reimport-refused")
+    rows = mv.sql(f"select type, data->>'amount', data->>'balance' from events where stream_id = '{account}' order by version")
+    mv.check("(3 rows)" in rows, "the refused file stored nothing")

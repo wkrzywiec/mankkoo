@@ -1,3 +1,6 @@
+import datetime as dt
+
+
 def open_etf(mv):
     mv.goto("/investments")
     mv.page.get_by_role("tab", name="Verify Wallet").click()
@@ -40,9 +43,18 @@ def journey(mv):
     mv.modal().get_by_role("button", name="Close").click()
     mv.check(len(mv.api("GET", f"api/investments/transactions/{etf}")) == 1, "the refused sale stored nothing")
 
+    # refused: dated before the latest event of the stream (the seeded purchase is two months back)
+    add_transaction(mv, "price_update", price="120")
+    mv.modal().locator("#occuredAt").fill((dt.date.today() - dt.timedelta(days=150)).isoformat())
+    mv.modal().get_by_role("button", name="Submit").click()
+    mv.modal().get_by_text("An event cannot be dated before it.").wait_for()
+    mv.shot("date-refused")
+    mv.modal().get_by_role("button", name="Close").click()
+    mv.check(len(mv.api("GET", f"api/investments/transactions/{etf}")) == 1, "the event dated before the latest one stored nothing")
+
     add_transaction(mv, "price_update", price="120")
     mv.modal().get_by_text("Resulting value:").wait_for()
-    mv.check("1 200,00 zł" in mv.modal().inner_text().replace("\xa0", " "), "the form shows the resulting value of 10 units")
+    mv.check("1200,00 zł" in mv.modal().inner_text().replace("\xa0", " "), "the form shows the resulting value of 10 units")
     mv.shot("price-update-form")
     with mv.page.expect_response(lambda r: r.url.endswith("/api/investments/events") and r.request.method == "POST") as posted:
         mv.modal().get_by_role("button", name="Submit").click()
@@ -56,9 +68,11 @@ def journey(mv):
     text = mv.tile("Total Investments").inner_text().replace("\xa0", " ")
     total = f"{before + 200:.2f}".replace(".", ",")
     mv.check(f"{total} zł" in text, f"Total Investments shows {total} zł")
-    etf_row = row("Results by Type", "Etf")
-    mv.check(etf_row[-4:] == ["1000,00 zł", "1200,00 zł", "200,00 zł", "20%"], f"Results by Type, Etf row: {etf_row}")
-    wallet_row = row("Results by Wallet", "Verify Wallet")
-    mv.check(wallet_row[-4:-1] == ["1500,00 zł", "1700,00 zł", "200,00 zł"], f"Results by Wallet, Verify Wallet row: {wallet_row}")
+    etf_row = row("Profit by Type", "Etf")
+    mv.check(etf_row[-4:] == ["1000,00 zł", "1200,00 zł", "200,00 zł", "20%"], f"Profit by Type, Etf row: {etf_row}")
+    wallet_row = row("Profit by Wallet", "Verify Wallet")
+    mv.check(wallet_row[-4:-1] == ["1500,00 zł", "1700,00 zł", "200,00 zł"], f"Profit by Wallet, Verify Wallet row: {wallet_row}")
+    twr = mv.tile("Time-weighted return (all time)").first.inner_text().replace("\xa0", " ")
+    mv.check("13,33%" in twr, f"Time-weighted return (all time) shows 13,33%: {twr!r}")
     rows = mv.sql(f"select type, data->>'balance', data->>'pricePerUnit' from events where stream_id = '{etf}' order by version")
     mv.check("ETFPriced" in rows and "(2 rows)" in rows, "ETFPriced stored as the second event")
