@@ -47,7 +47,7 @@ class Correction:
 
 
 @dataclass(frozen=True)
-class Stream:
+class StreamDates:
     id: str
     name: str
     events: list[DatedEvent]
@@ -83,7 +83,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                         "\nNothing was changed: supply the corrected dates with --date."
                     )
                 return
-            corrected = __correct(streams, args.corrections)
+            __check_and_show(streams, args.corrections)
             if args.confirm:
                 __apply(cur, args.corrections)
     if not args.confirm:
@@ -93,7 +93,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     # updating an event does not notify the running app, so the views are rebuilt here, from all events
     views.update_views(date.min)
-    print(f"\nCorrected {len(corrected)} events. The views were rebuilt.")
+    print(f"\nCorrected {len(args.corrections)} events. The views were rebuilt.")
 
 
 def find_breaks(events: Iterable[DatedEvent]) -> list[Break]:
@@ -121,7 +121,7 @@ def __parse_correction(text: str) -> Correction:
         )
 
 
-def __load(cur, lock: bool) -> list[Stream]:
+def __load(cur, lock: bool) -> list[StreamDates]:
     # the lock append_event takes, so that nothing is appended between planning and storing
     cur.execute(
         f"SELECT id, name FROM streams ORDER BY name, id{' FOR UPDATE' if lock else ''};"
@@ -134,7 +134,7 @@ def __load(cur, lock: bool) -> list[Stream]:
             (stream_id,),
         )
         streams.append(
-            Stream(
+            StreamDates(
                 str(stream_id),
                 name,
                 [DatedEvent(version, day) for version, day in cur.fetchall()],
@@ -143,9 +143,41 @@ def __load(cur, lock: bool) -> list[Stream]:
     return streams
 
 
-def __correct(streams: list[Stream], corrections: list[Correction]) -> list[Correction]:
-    """Shows each correction; refuses all of them when one cannot be made or leaves its stream out of order."""
+def __check_and_show(streams: list[StreamDates], corrections: list[Correction]) -> None:
+    """Refuses all corrections when one cannot be made or leaves its stream out of order."""
     by_id = {stream.id: stream for stream in streams}
+    __refuse_unknown_or_repeated(by_id, corrections)
+    per_stream = __group_by_stream(corrections)
+    refused = False
+    for stream_id, stream_corrections in per_stream.items():
+        stream = by_id[stream_id]
+        days = {c.version: c.day for c in stream_corrections}
+        events = [
+            DatedEvent(e.version, days.get(e.version, e.day)) for e in stream.events
+        ]
+        if find_breaks(events):
+            print(
+                "\nRefused: the corrections leave a stream out of order. Nothing was changed."
+            )
+            __print_breaks([StreamDates(stream.id, stream.name, events)])
+            refused = True
+    if refused:
+        sys.exit(1)
+
+    print("\nCorrections:")
+    for stream_id, stream_corrections in per_stream.items():
+        stream = by_id[stream_id]
+        print(f"{stream.name} ({stream.id})")
+        for correction in sorted(stream_corrections, key=lambda c: c.version):
+            old = next(e.day for e in stream.events if e.version == correction.version)
+            print(
+                f"  version {correction.version}: {old.isoformat()} -> {correction.day.isoformat()}"
+            )
+
+
+def __refuse_unknown_or_repeated(
+    by_id: dict[str, StreamDates], corrections: list[Correction]
+) -> None:
     refused = False
     seen = set()
     for correction in corrections:
@@ -166,34 +198,12 @@ def __correct(streams: list[Stream], corrections: list[Correction]) -> list[Corr
     if refused:
         sys.exit(1)
 
-    for stream_id in dict.fromkeys(c.stream_id for c in corrections):
-        stream = by_id[stream_id]
-        days = {c.version: c.day for c in corrections if c.stream_id == stream_id}
-        events = [
-            DatedEvent(e.version, days.get(e.version, e.day)) for e in stream.events
-        ]
-        if find_breaks(events):
-            print(
-                "\nRefused: the corrections leave a stream out of order. Nothing was changed."
-            )
-            __print_breaks([Stream(stream.id, stream.name, events)])
-            refused = True
-    if refused:
-        sys.exit(1)
 
-    print("\nCorrections:")
-    for stream_id in dict.fromkeys(c.stream_id for c in corrections):
-        stream = by_id[stream_id]
-        print(f"{stream.name} ({stream.id})")
-        for correction in sorted(
-            (c for c in corrections if c.stream_id == stream_id),
-            key=lambda c: c.version,
-        ):
-            old = next(e.day for e in stream.events if e.version == correction.version)
-            print(
-                f"  version {correction.version}: {old.isoformat()} -> {correction.day.isoformat()}"
-            )
-    return corrections
+def __group_by_stream(corrections: list[Correction]) -> dict[str, list[Correction]]:
+    grouped: dict[str, list[Correction]] = {}
+    for correction in corrections:
+        grouped.setdefault(correction.stream_id, []).append(correction)
+    return grouped
 
 
 def __apply(cur, corrections: list[Correction]) -> None:
@@ -209,7 +219,7 @@ def __apply(cur, corrections: list[Correction]) -> None:
             )
 
 
-def __print_breaks(streams: list[Stream]) -> None:
+def __print_breaks(streams: list[StreamDates]) -> None:
     reports = [(stream, find_breaks(stream.events)) for stream in streams]
     reports = [(stream, breaks) for stream, breaks in reports if breaks]
     if not reports:
