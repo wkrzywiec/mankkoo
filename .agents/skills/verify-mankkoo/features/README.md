@@ -6,6 +6,7 @@ The maintained source for verifying the user-facing behaviour of Mankkoo. Read t
 
 - `$V up` finished with `READY` and `$V doctor` passes. `$V` is defined in [`../SKILL.md`](../SKILL.md).
 - Seed data as listed there. Each journey that changes data runs once per instance; run `$V down && $V up` to repeat it.
+- Order on one instance: `overview`, `accounts_import`, `investments`, `streams`, `streams_event_without_balance`, `streams_remove_events`. An event cannot be dated before the latest event of its stream, so `streams_event_without_balance` (a deposit dated today on `Verify Checking`) must come after `accounts_import` (rows dated last month).
 - `overview.py` checks the seeded totals: run it before any journey that changes data.
 
 ## Driving conventions
@@ -21,10 +22,6 @@ The maintained source for verifying the user-facing behaviour of Mankkoo. Read t
 - [Investments](./investments.md): portfolio figures, wallets and recording transactions on `/investments`.
 - [Streams](./streams.md): creating, labelling and adding events to accounts and investments on `/streams`.
 
-## Known bugs (2026-12-14, 0dea5c4)
+## Known bugs (2026-12-18, 4b15130)
 
-| Issue | Shows up when |
-|---|---|
-| [#143](https://github.com/wkrzywiec/mankkoo/issues/143) | a CSV file is imported into a `PL_MBANK` account: the upload answers 500 |
-
-No journey covers these, and the seed triggers none of them. Keep test data clear of them unless the change under test is the fix. Once one is fixed, remove its row and the matching gotcha.
+None. Once one turns up, list it here with the issue and when it shows up, and add the matching gotcha to its feature file; remove both when it is fixed.
