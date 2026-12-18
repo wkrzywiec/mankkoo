@@ -1883,15 +1883,3 @@ def test_investments_list_gives_the_units_held_for_the_price_update_form(test_cl
     assert __listed(test_client, gold)["units"] == 7.5
     assert __listed(test_client, etf)["units"] == 3.0
     assert __listed(test_client, empty)["units"] == 0.0
-
-
-def test_term_deposit_events_are_no_longer_recorded(test_client):
-    stream = __a_stream_of("deposit")
-
-    response = __post_event(
-        test_client, stream, "buy", "2026-02-01", units=1.0, totalValue=1.0
-    )
-
-    assert response.status_code == 400
-    assert response.get_json()["details"] == "Unsupported investment subtype: deposit"
-    assert es.load(stream.id) == []

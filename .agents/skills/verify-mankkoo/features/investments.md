@@ -30,7 +30,7 @@ $V run .agents/skills/verify-mankkoo/journeys/investments.py   # INV-2..5
 - **Open the form:** `mv.page.get_by_role("button", name="Add Transaction").click()`, then `mv.modal().locator("#eventType").select_option("buy" | "sell" | "price_update")`.
 - **Fill:** `#occuredAt` (today by default); buy and sale use `#units` and `#totalValue`, a price update uses `#pricePerUnit` and shows `Resulting value:` (price times units held). For gold the form says `Weight (g)` and offers `#counterparty` and `#goldSource` on a buy or sale.
 - **Refused sale:** 11 units, `Submit`. The form shows `Cannot sell more units than currently owned` and `api/investments/transactions/<id>` still has one entry.
-- **Price update:** price per unit `120` (10 units held, so `1 200,00 PLN`), `Submit`, expect `POST /api/investments/events` with 201.
+- **Price update:** price per unit `120` (10 units held, so `1 200,00 zł`), `Submit`, expect `POST /api/investments/events` with 201.
 - **See the result:** wait until the wallet's last value in `api/investments/deposited-vs-value/history/by-type-per-wallet` grew by 200, then open the page again. `ETF Priced` is listed; the `Etf` row of `Results by Type` reads `1000,00 zł`, `1200,00 zł`, `200,00 zł`, `20%`.
 - **Second view:** `mv.sql` shows `ETFPriced` as the stream's second event.
 

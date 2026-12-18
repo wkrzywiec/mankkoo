@@ -8,6 +8,7 @@ import Swal from "sweetalert2";
 import Modal from "./Modal";
 import classes from "./InvestmentEventModal.module.css";
 import { API_BASE } from "@/api/ApiUrl";
+import { currencyFormat } from "@/utils/Formatter";
 import {
   InvestmentStreamResponse,
   CreateInvestmentEventRequest,
@@ -57,9 +58,6 @@ export default function InvestmentEventModal({
     const price = parseNumber(pricePerUnit);
     return Number.isNaN(price) ? undefined : price * unitsHeld;
   }, [pricePerUnit, unitsHeld]);
-
-  const formatMoney = (value: number): string =>
-    value.toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   // Validation function
   const validateForm = (): boolean => {
@@ -292,7 +290,7 @@ export default function InvestmentEventModal({
             <p>
               {isGold ? "Weight held" : "Units held"}: <b>{unitsHeld}</b>
               {" · "}
-              Resulting value: <b>{resultingValue === undefined ? "-" : `${formatMoney(resultingValue)} PLN`}</b>
+              Resulting value: <b>{resultingValue === undefined ? "-" : currencyFormat(resultingValue)}</b>
             </p>
           </>
         )}

@@ -42,7 +42,7 @@ def journey(mv):
 
     add_transaction(mv, "price_update", price="120")
     mv.modal().get_by_text("Resulting value:").wait_for()
-    mv.check("1 200,00 PLN" in mv.modal().inner_text().replace("\xa0", " "), "the form shows the resulting value of 10 units")
+    mv.check("1 200,00 zł" in mv.modal().inner_text().replace("\xa0", " "), "the form shows the resulting value of 10 units")
     mv.shot("price-update-form")
     with mv.page.expect_response(lambda r: r.url.endswith("/api/investments/events") and r.request.method == "POST") as posted:
         mv.modal().get_by_role("button", name="Submit").click()
