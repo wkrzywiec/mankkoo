@@ -1,7 +1,11 @@
+import io
+import pathlib
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import mankkoo.data_for_test as td
 import mankkoo.event_store as es
+from mankkoo.account.models import Bank
 
 
 def test_all_accounts_are_loaded(test_client):
@@ -127,3 +131,50 @@ def test_all_account_operations_are_laoded__if_valid_account_id_is_provided(
 
     payload = response.get_json()
     assert len(payload) == len(account_with_two_operations)
+
+
+def test_import_is_refused_with_the_latest_date__if_the_file_has_older_operations(
+    test_client, mocker
+):
+    # GIVEN the file holds operations from 2021-01-01 to 2021-06-06
+    stream = td.any_account_stream()
+    es.create([stream])
+    es.store(
+        [
+            es.Event(
+                "account",
+                stream.id,
+                "MoneyDeposited",
+                {"amount": 10.0, "balance": 10.0, "currency": "PLN"},
+                datetime(2021, 3, 3, tzinfo=timezone.utc),
+                1,
+            )
+        ]
+    )
+    mocker.patch(
+        "mankkoo.account.account_db.get_bank_type", side_effect=[Bank.PL_MILLENIUM]
+    )
+    file = (
+        pathlib.Path(__file__).parent.parent
+        / "account"
+        / "data"
+        / "test_pl_millenium.csv"
+    ).read_bytes()
+
+    # WHEN
+    response = test_client.post(
+        f"/api/accounts/{stream.id}/operations/import",
+        data={"operations": (io.BytesIO(file), "operations.csv")},
+        content_type="multipart/form-data",
+    )
+
+    # THEN
+    assert response.status_code == 400
+    payload = response.get_json()
+    assert payload["result"] == "Failure"
+    assert "2021-03-03" in payload["details"]
+    assert stream_version(stream.id) == 1
+
+
+def stream_version(stream_id) -> int:
+    return es.get_stream_by_id(stream_id).version

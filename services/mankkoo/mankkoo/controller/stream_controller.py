@@ -168,7 +168,10 @@ def add_event(stream_id, json_data):
         body["occuredAt"],
         body["version"],
     )
-    es.store([event])
+    try:
+        es.store([event])
+    except es.EventDatedBeforeLatest as refusal:
+        abort(400, message=f"Failed to add an event. {refusal}")
 
     stored_event = es.load_latest_event_id(stream_id)
 

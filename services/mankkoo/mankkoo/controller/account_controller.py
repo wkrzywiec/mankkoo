@@ -3,6 +3,7 @@ import traceback
 from apiflask import APIBlueprint, Schema
 from apiflask.fields import File, String
 
+import mankkoo.event_store as es
 from mankkoo.account import account
 from mankkoo.account import account_db as database
 from mankkoo.account.account_db import Account, AccountOperation
@@ -60,6 +61,12 @@ def import_operations(account_id, files_data):
             "result": "Success",
             "details": "New account operations have been added!",
         }
+    except es.EventDatedBeforeLatest as refusal:
+        log.info(f"Refused the file, nothing was stored. {refusal}")
+        return {
+            "result": "Failure",
+            "details": f"The file was not imported, nothing was stored. {refusal}",
+        }, 400
     except Exception as ex:
         log.info(
             f"Failed to add new operations. Err: {ex}, traceback: {traceback.format_exc()}"

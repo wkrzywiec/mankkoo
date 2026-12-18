@@ -299,6 +299,37 @@ def test_new_operations_are_added_to_a_correct_stream_only(mocker):
     assert es.get_stream_by_id(another_account_stream.id).version == 0
 
 
+def test_file_with_operations_older_than_the_latest_event_is_refused_as_a_whole(mocker):
+    # GIVEN the file holds operations from 2021-01-01 to 2021-06-06
+    account_stream = td.any_account_stream()
+    es.create([account_stream])
+    es.store(
+        [
+            es.Event(
+                "account",
+                account_stream.id,
+                "MoneyDeposited",
+                {"amount": 10.0, "balance": 10.0, "currency": "PLN"},
+                datetime.datetime(2021, 3, 3, tzinfo=datetime.timezone.utc),
+                1,
+            )
+        ]
+    )
+    mocker.patch(
+        "mankkoo.account.account_db.get_bank_type", side_effect=[Bank.PL_MILLENIUM]
+    )
+
+    # WHEN
+    with pytest.raises(es.EventDatedBeforeLatest) as refusal:
+        account.add_new_operations(
+            account_stream.id, contents=account_operations_raw_data
+        )
+
+    # THEN nothing of the file is stored, not even the operations newer than the latest event
+    assert refusal.value.latest_date == datetime.date(2021, 3, 3)
+    assert len(__load_events(account_stream.id)) == 1
+
+
 def test_new_operations_are_not_added_if_incorrect_invalid_account_id_is_provided():
     # GIVEN
     invalid_account_id = "14490940-640f-4f23-8468-af18411ab5f5"
