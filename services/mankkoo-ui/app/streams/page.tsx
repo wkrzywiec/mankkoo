@@ -231,7 +231,7 @@ export default function Streams() {
       name: providedAddStreamName,
       bank: providedAddStreamBank,
       metadata: Object.fromEntries(addStreamMetadata.map(row => [row.property, row.value])),
-      ...(wallet !== undefined && { labels: { wallet } })
+      ...(wallet !== undefined && { labels: { [WALLET_LABEL]: wallet } })
     }
     postJson('streams', body, 'New stream was created', 'Failed to create a new strem', () => {
       refetchStreams()
