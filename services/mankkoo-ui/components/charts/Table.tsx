@@ -24,6 +24,8 @@ export default function Table({
     boldRowIndices=[],
     currencyColumnIdx=-1,
     colorsColumnIdx=-1,
+    rowActionLabel,
+    onRowAction,
     style={}
 }: {
     data?: string [][];
@@ -35,13 +37,16 @@ export default function Table({
     boldRowIndices?: number[];
     currencyColumnIdx?: number;
     colorsColumnIdx?: number;
+    rowActionLabel?: string;
+    onRowAction?: (id: string) => void;
     style?: React.CSSProperties;
     }) {
 
     const headerRowsCount = hasHeader ? 1 : 0
     if (data.length <= headerRowsCount) return <EmptyState />
 
-    const preparedData: string [][] = [...data]
+    // rows are copied, as the columns added below must not pile up in the caller's data on every render
+    const preparedData: string [][] = data.map(row => [...row])
 
     addRowNumberColumn(preparedData, hasRowNumber, hasHeader, boldLastRow)
     addColorCircleColumn(preparedData, colorsColumnIdx, hasHeader, boldLastRow)
@@ -61,6 +66,15 @@ export default function Table({
                 return <td key={rowIndex + "_" + cellIndex}>{cellIndex === currencyColumnIdx ? currencyFormat(cellData) : String(cellData)}</td>
             }
                 
+            )}
+            { onRowAction && (
+                <td key={rowIndex + "_action"}>
+                    { rowIndex >= headerRowsCount && (
+                        <button className={styles.rowAction} onClick={(event) => { event.stopPropagation(); onRowAction(rowIds[rowIndex - headerRowsCount]) }}>
+                            {rowActionLabel}
+                        </button>
+                    )}
+                </td>
             )}
         </tr>
     )

@@ -16,7 +16,7 @@ import Table from "@/components/charts/Table";
 import TabList from "@/components/elements/TabList";
 import TileHeader from "@/components/elements/TileHeader";
 import Loader from "@/components/elements/Loader";
-import { patchJson, postJson, useGetHttp } from "@/hooks/useHttp";
+import { deleteJson, patchJson, postJson, useGetHttp } from "@/hooks/useHttp";
 import Input from "@/components/elements/Input";
 import WalletSelect, { noWalletChoice, walletChoiceFor, walletFromChoice } from "@/components/elements/WalletSelect";
 import { addEventRequiredProps, createStreamPossibleSubtypes, createStreamRequiredMetadata } from "./config";
@@ -83,7 +83,8 @@ export default function Streams() {
 
   const {
     isFetching: isFetchingEvents,
-    fetchedData: events
+    fetchedData: events,
+    refetch: refetchEvents
   } = useGetHttp<EventResponse[]>(`/streams/${streamId}/events`, !!streamId);
 
   // Memoized data transformations for performance
@@ -126,6 +127,11 @@ export default function Streams() {
   const labelsSeparatorRowIndex = useMemo(
     () => labelsRows.length > 0 ? STREAMS_DETAILS_HEADERS.length + metadataRows.length : -1,
     [metadataRows.length, labelsRows.length]
+  );
+
+  const eventRowIds = useMemo(
+    () => events?.map(event => String(event.version)),
+    [events]
   );
 
   const eventTableData = useMemo(
@@ -183,7 +189,7 @@ export default function Streams() {
           headlineElement={<Button onClick={openAddEventModal}>Add event</Button>}
         />
         {isFetchingEvents ? <Loader /> :
-          <Table data={eventTableData} hasHeader={true} style={{ width: "100%" }} boldLastRow={false} currencyColumnIdx={-1} colorsColumnIdx={-1}/>}
+          <Table data={eventTableData} rowIds={eventRowIds} hasHeader={true} style={{ width: "100%" }} boldLastRow={false} currencyColumnIdx={-1} colorsColumnIdx={-1} rowActionLabel="Remove" onRowAction={removeEvents}/>}
       </div>
   </div>
   }
@@ -286,6 +292,49 @@ export default function Streams() {
       data: buildEventPayload(addEventData)
     }
     postJson(`streams/${streamDetails?.id}/events`, body, 'New event was added', 'Failed to add the event')
+  }
+
+
+  // REMOVE EVENTS
+  // =======================
+  // removing a version removes every later event of the stream too, so all of them are listed
+  async function removeEvents(versionText: string) {
+    const version = Number(versionText)
+    const toRemove = (events ?? []).filter(event => event.version >= version)
+    if (!streamDetails || toRemove.length === 0) return
+
+    const count = toRemove.length
+    const countLabel = count === 1 ? '1 event' : `${count} events`
+    const answer = await MySwal.fire({
+      title: `Remove ${countLabel}?`,
+      html: (
+        <div className={styles.removeEventsDialog}>
+          <p>
+            Removing version {version} also removes every later event of the &apos;{streamDetails.name}&apos; stream.
+            The events disappear from the app, but stay in the database.
+          </p>
+          <ul className={styles.removeEventsList}>
+            {toRemove.map(event => (
+              <li key={event.version}>
+                <b>{event.type}</b> | {event.occuredAt} | {JSON.stringify(event.data)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ),
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: `Remove ${countLabel}`,
+      cancelButtonText: 'Cancel'
+    })
+    if (!answer.isConfirmed) return
+
+    const removed = await deleteJson(`streams/${streamDetails.id}/events/${version}`, `Removed ${countLabel}`, 'Failed to remove the events')
+    if (removed) {
+      // the stream version changed too, and an event added next must use it
+      refetchStreamDetails()
+      refetchEvents()
+    }
   }
 
 

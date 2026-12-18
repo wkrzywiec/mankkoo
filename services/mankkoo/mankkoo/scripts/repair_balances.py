@@ -74,7 +74,7 @@ def __plan(cur) -> list[StreamRepair]:
     reports = []
     for stream_id, name in cur.fetchall():
         cur.execute(
-            "SELECT version, type, data FROM events WHERE stream_id = %s ORDER BY version;",
+            "SELECT version, type, data FROM events WHERE stream_id = %s AND removed_at IS NULL ORDER BY version;",
             (stream_id,),
         )
         repair = operation.repair(
@@ -91,7 +91,7 @@ def __apply(cur, reports: list[StreamRepair]) -> None:
     for report in reports:
         for fix in report.repair.fixes:
             cur.execute(
-                "UPDATE events SET data = %s WHERE stream_id = %s AND version = %s;",
+                "UPDATE events SET data = %s WHERE stream_id = %s AND version = %s AND removed_at IS NULL;",
                 (Json(fix.data), report.stream_id, fix.version),
             )
             if cur.rowcount != 1:

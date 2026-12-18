@@ -75,7 +75,7 @@ def load_investment_streams() -> list[InvestmentStream]:
         date_trunc('month', e.occured_at)::date,
         CASE WHEN e.occured_at <= e.occured_at::date THEN e.occured_at::date ELSE e.occured_at::date + 1 END
     FROM streams s
-    LEFT JOIN events e ON e.stream_id = s.id
+    LEFT JOIN events e ON e.stream_id = s.id AND e.removed_at IS NULL
     WHERE s.type IN ('investment', 'stocks')
     ORDER BY s.id, e.version;
     """
@@ -140,7 +140,7 @@ def load_investments(active: bool, wallet: str) -> list[dict]:
         subtype,
         (e.data->>'balance')::numeric AS balance
     FROM streams s
-    LEFT JOIN events e ON e.stream_id = s.id AND e.version = s.version AND s.type = 'account'
+    LEFT JOIN events e ON e.stream_id = s.id AND e.version = s.version AND s.type = 'account' AND e.removed_at IS NULL
     {where_clause};
     """
 
@@ -182,7 +182,7 @@ def load_investment_transactions(investment_id: str) -> list[dict]:
             s.type
         FROM events e
         JOIN streams s ON e.stream_id = s.id
-        WHERE e.stream_id = %s
+        WHERE e.stream_id = %s AND e.removed_at IS NULL
         ORDER BY e.version;
     """
 
