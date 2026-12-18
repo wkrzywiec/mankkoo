@@ -103,6 +103,31 @@ export function patchJson(apiPath: string, body: {[key: string]: unknown}, succe
     })
 }
 
+// resolves to true when the resource was deleted, so that the caller can reload what it shows
+export async function deleteJson(apiPath: string, successMsg?: string, failureMsg?: string): Promise<boolean> {
+
+    try {
+        await axios.delete(`${API_BASE}/${apiPath.replace(/^\//, '')}`);
+    } catch (error) {
+        console.error(error);
+        const reason = axios.isAxiosError(error) && error.response?.status === 404 ? error.response.data?.message : undefined;
+        await MySwal.fire({
+            title: 'Error!',
+            text: reason || failureMsg || 'There was a problem with deleting a resource',
+            icon: 'error',
+            confirmButtonText: 'Ok'
+        })
+        return false;
+    }
+
+    await MySwal.fire({
+        title: 'Success!',
+        text: successMsg ? successMsg : 'Resource was deleted',
+        icon: 'success',
+        confirmButtonText: 'Cool'})
+    return true;
+}
+
 export function uploadFile(apiPath: string, file: File) {
     const data = new FormData();
     data.set('operations', file);

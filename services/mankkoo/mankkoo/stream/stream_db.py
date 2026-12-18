@@ -140,6 +140,7 @@ def load_events_for_stream(stream_id):
         events
     WHERE
         stream_id = '{stream_id}'
+        AND removed_at IS NULL
     ORDER BY
         version DESC
     ;

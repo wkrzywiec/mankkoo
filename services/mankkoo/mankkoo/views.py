@@ -154,7 +154,7 @@ def __load_savings_balances(wealth_only: bool) -> list[tuple]:
     query = f"""
     SELECT s.labels->>'wallet', SUM((e.data->>'balance')::numeric)
     FROM events e
-    JOIN streams s ON e.stream_id = s.id AND e.version = s.version
+    JOIN streams s ON e.stream_id = s.id AND e.version = s.version AND e.removed_at IS NULL
     WHERE s.type = 'account'
       AND s.subtype = 'savings'
       AND s.active = true
@@ -212,7 +212,7 @@ def __load_current_total_savings(investments: list[InvestmentStream]) -> Decimal
         FROM
             events e
         JOIN
-            account_latest_version l ON e.stream_id = l.id AND l.version = e.version
+            account_latest_version l ON e.stream_id = l.id AND l.version = e.version AND e.removed_at IS NULL
         GROUP BY
             l.subtype
         ),
@@ -239,7 +239,7 @@ def __load_current_total_savings(investments: list[InvestmentStream]) -> Decimal
         FROM
             events e
         JOIN
-            retirement_latest_version l ON e.stream_id = l.id AND l.version = e.version
+            retirement_latest_version l ON e.stream_id = l.id AND l.version = e.version AND e.removed_at IS NULL
     )
 
     SELECT total FROM accounts_balance
@@ -292,7 +292,7 @@ def __load_current_total_savings_distribution(
         FROM
             events e
         JOIN
-            account_latest_version l ON e.stream_id = l.id AND l.version = e.version
+            account_latest_version l ON e.stream_id = l.id AND l.version = e.version AND e.removed_at IS NULL
         GROUP BY
             l.subtype
         ),
@@ -319,7 +319,7 @@ def __load_current_total_savings_distribution(
         FROM
             events e
         JOIN
-            retirement_latest_version l ON e.stream_id = l.id AND l.version = e.version
+            retirement_latest_version l ON e.stream_id = l.id AND l.version = e.version AND e.removed_at IS NULL
     )
 
     SELECT type, total FROM accounts_balance
@@ -388,8 +388,8 @@ def __load_total_history_per_day(
     query = """
     WITH date_range AS (
     SELECT
-        (SELECT MIN(occured_at) FROM events) AS from_date,  -- Start date (earliest event date)
-        (SELECT MAX(occured_at) FROM events) AS till_date -- End date (latest event date)
+        (SELECT MIN(occured_at) FROM events WHERE removed_at IS NULL) AS from_date,  -- Start date (earliest event date)
+        (SELECT MAX(occured_at) FROM events WHERE removed_at IS NULL) AS till_date -- End date (latest event date)
     ),
 
     date_series AS (
@@ -414,6 +414,7 @@ def __load_total_history_per_day(
             SELECT events.data ->> 'balance'
             FROM events
             WHERE events.stream_id = s.id
+              AND events.removed_at IS NULL
               AND events.occured_at <= d.occured_at
             ORDER BY events.version DESC
             LIMIT 1
@@ -456,7 +457,7 @@ def __load_monthly_income(investments: list[InvestmentStream]) -> dict[str, list
 
     month_series AS (
         SELECT generate_series(
-            date_trunc('month', (SELECT MIN(occured_at) FROM events)),
+            date_trunc('month', (SELECT MIN(occured_at) FROM events WHERE removed_at IS NULL)),
             date_trunc('month', now()) - interval '1 month',
             '1 month'::interval
         )::date AS month_start
@@ -469,6 +470,7 @@ def __load_monthly_income(investments: list[InvestmentStream]) -> dict[str, list
                 SELECT (e.data->>'balance')::numeric
                 FROM events e
                 WHERE e.stream_id = s.id
+                  AND e.removed_at IS NULL
                   AND e.occured_at <= (ms.month_start + interval '1 month - 1 day')::date
                 ORDER BY e.version DESC
                 LIMIT 1
@@ -478,6 +480,7 @@ def __load_monthly_income(investments: list[InvestmentStream]) -> dict[str, list
                 SELECT (e.data->>'balance')::numeric
                 FROM events e
                 WHERE e.stream_id = s.id
+                  AND e.removed_at IS NULL
                   AND e.occured_at <= ms.month_start
                 ORDER BY e.version DESC
                 LIMIT 1

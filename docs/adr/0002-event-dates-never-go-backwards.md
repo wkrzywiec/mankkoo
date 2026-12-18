@@ -8,6 +8,6 @@ The version of an event is the only order of a stream's history, so an event dat
 
 ## Consequences
 
-- A forgotten purchase cannot be added once a later event exists in the same stream.
+- A forgotten purchase cannot be added once a later event exists in the same stream, unless the later events are removed first. Removed events are ignored by the check.
 - A bank file containing operations older than the latest event is refused as a whole.
 - Any existing event that breaks the order is corrected once, by a script. This is a deliberate exception to leaving stored events unchanged.

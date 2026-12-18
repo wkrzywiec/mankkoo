@@ -414,3 +414,38 @@ def __load_events(stream_id: uuid.UUID) -> list[es.Event]:
                 )
 
     return result
+
+
+def test_event_can_be_stored_before_a_removed_event__so_that_a_forgotten_one_is_added():
+    # given
+    es.store(
+        [
+            initEvent,
+            es.Event(
+                stream_type,
+                stream_id,
+                "MoneyDeposited",
+                moneyDepositedData,
+                occured_at + timedelta(days=5),
+                2,
+            ),
+        ]
+    )
+    es.remove_events_from(stream_id, 2)
+
+    # when
+    es.store(
+        [
+            es.Event(
+                stream_type,
+                stream_id,
+                "MoneyDeposited",
+                moneyDepositedData,
+                occured_at + timedelta(days=2),
+                2,
+            )
+        ]
+    )
+
+    # then
+    assert [event.version for event in es.load(stream_id)] == [1, 2]

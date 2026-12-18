@@ -39,6 +39,7 @@ def load_all_accounts() -> list[Account]:
             FROM events e
             WHERE e.stream_id = s.id
             AND e.version = 1
+            AND e.removed_at IS NULL
             LIMIT 1) AS openedAt
     FROM streams s
     WHERE s.type = 'account'
@@ -111,6 +112,7 @@ def get_account_balance(account_id: str) -> float:
         events
     WHERE
         stream_id = %s
+        AND removed_at IS NULL
     ORDER BY
         version;
     """
@@ -145,6 +147,7 @@ def load_operations_for_account(stream_id: str) -> list[AccountOperation]:
         '' AS comment
     FROM events
     WHERE stream_id = '{stream_id}'
+    AND removed_at IS NULL
     ORDER BY occured_at DESC
     """
 

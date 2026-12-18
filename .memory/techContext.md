@@ -94,7 +94,7 @@ CI installs backend deps with `uv sync --frozen` (locked versions). Local dev us
 - UI → Backend URL: `http://localhost:5000/api/` — hardcoded in `services/mankkoo-ui/api/ApiUrl.ts`
 - Backend API docs: `http://localhost:5000/docs` (Swagger UI), `http://localhost:5000/openapi.yaml`
 - All financial values: **PLN (Polish zloty)**
-- Database schema: created programmatically by `database.py:init_db()` on startup — **no migration tool**
+- Database schema: created programmatically by `database.py:init_db()` on startup — **no migration tool**. A schema change is an idempotent statement there (`ADD COLUMN IF NOT EXISTS`, `DROP CONSTRAINT IF EXISTS`, `CREATE UNIQUE INDEX IF NOT EXISTS`) that migrates an existing database on its next backend restart: take a `backup/` dump first
 - Stream types: `account`, `investment`, `stocks`, `retirement`
 
 ## Dependencies (key)
