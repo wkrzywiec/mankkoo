@@ -5,8 +5,8 @@ Every account and investment is a stream. The owner creates streams, edits their
 ## Sub-features
 
 - `STR-1` List streams by tab and open one.
-- `STR-2` Add a stream.
-- `STR-3` Edit metadata and labels, such as `wallet` and `include_in_wealth`.
+- `STR-2` Add a stream, optionally in a wallet picked from a dropdown.
+- `STR-3` Edit metadata and labels, such as `include_in_wealth`, and pick the wallet from a dropdown.
 - `STR-4` Add an event.
 - `STR-5` An account event added here counts like an imported one.
 
@@ -26,9 +26,10 @@ $V run .agents/skills/verify-mankkoo/journeys/streams_event_without_balance.py  
 
 - **Pick a tab:** `mv.page.get_by_role("tab", name="Accounts", exact=True).click()`; tabs: `Accounts`, `Investments`, `Stocks`, `Retirement`, `Real Estate`, `Inactive Streams`.
 - **Open a stream:** `mv.tile("List of account streams").get_by_role("cell", name="…", exact=True).click()`.
-- **Choose in a dropdown:** click `.Dropdown-control`, then `.Dropdown-option` by text. In `Add stream`, `nth(0)` is the type and `nth(1)` the subtype; the first two inputs are name and bank.
+- **Choose in a dropdown:** click `.Dropdown-control`, then `.Dropdown-option` by text. In `Add stream`, `nth(0)` is the type, `nth(1)` the subtype and `nth(2)` the wallet; the first two inputs are name and bank. In `Edit`, the only dropdown is the wallet.
 - **Fill properties:** `mv.fill_property(modal.locator("table"), "alias", "…")`.
-- **Labels:** `modal.locator("[class*='tableContainer']").nth(1)`, `Add Row`, then property and value inputs.
+- **Wallet:** options are `(none)`, every wallet any stream has, then `+ New wallet…`, which reveals the `New wallet name` input. `(none)` removes the `wallet` label.
+- **Labels:** `modal.locator("[class*='tableContainer']").nth(1)`, `Add Row`, then property and value inputs. The `wallet` label is not in this table; the dropdown owns it.
 - **Save:** `Submit`, `mv.accept_alert("Success!", "…")`, then `Close`.
 - **Second view:** `mv.api("GET", "api/streams/<id>")` and `…/events`.
 

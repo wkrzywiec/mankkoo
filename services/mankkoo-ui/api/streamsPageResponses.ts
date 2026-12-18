@@ -7,6 +7,9 @@ export interface StreamResponse {
     wallet: string;
 }
 
+// sorted, distinct names of the wallets used by streams
+export type StreamWalletsResponse = string[];
+
 export interface StreamDetailsResponse {
     id: string;
     type: string;
