@@ -95,7 +95,7 @@ es.store([event])
 
 ## Database Schema
 
-Three tables (created by `database.py:init_db()` on startup — no migration tool):
+Three tables (created by `database.py:init_db()` on startup — no migration tool, so a schema change is an idempotent statement in `init_db()`, such as `ADD COLUMN IF NOT EXISTS`, which migrates an existing database on the next restart; take a `backup/` dump first):
 
 | Table | Purpose |
 |---|---|

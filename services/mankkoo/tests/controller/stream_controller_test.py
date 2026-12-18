@@ -806,3 +806,17 @@ def __account_with_three_operations() -> es.Stream:
 def __headers():
     mimetype = "application/json"
     return {"Content-Type": mimetype, "Accept": mimetype}
+
+
+def test_no_event_is_removed__if_version_zero_is_given(test_client):
+    # GIVEN
+    stream = __account_with_three_operations()
+
+    # WHEN
+    response = test_client.delete(f"/api/streams/{stream.id}/events/0")
+
+    # THEN
+    assert response.status_code == 404
+    events = test_client.get(f"/api/streams/{stream.id}/events").get_json()
+    assert len(events) == 3
+    assert test_client.get(f"/api/streams/{stream.id}").get_json()["version"] == 3

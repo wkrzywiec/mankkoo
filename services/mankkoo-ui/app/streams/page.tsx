@@ -275,8 +275,9 @@ export default function Streams() {
     if (!streamDetails || toRemove.length === 0) return
 
     const count = toRemove.length
+    const countLabel = count === 1 ? '1 event' : `${count} events`
     const answer = await MySwal.fire({
-      title: `Remove ${count === 1 ? '1 event' : `${count} events`}?`,
+      title: `Remove ${countLabel}?`,
       html: (
         <div className={styles.removeEventsDialog}>
           <p>
@@ -294,12 +295,12 @@ export default function Streams() {
       ),
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonText: `Remove ${count === 1 ? '1 event' : `${count} events`}`,
+      confirmButtonText: `Remove ${countLabel}`,
       cancelButtonText: 'Cancel'
     })
     if (!answer.isConfirmed) return
 
-    const removed = await deleteJson(`streams/${streamDetails.id}/events/${version}`, `Removed ${count === 1 ? '1 event' : `${count} events`}`, 'Failed to remove the events')
+    const removed = await deleteJson(`streams/${streamDetails.id}/events/${version}`, `Removed ${countLabel}`, 'Failed to remove the events')
     if (removed) setReloadKey(key => key + 1)
   }
 

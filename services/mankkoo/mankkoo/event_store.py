@@ -166,7 +166,11 @@ def remove_events_from(stream_id: UUID, version: int) -> int:
     """Soft-deletes the event of the given version and every later one, returns how many were removed.
 
     The stream goes back to the version before the removed one, so the next event reuses it.
+    Versions start at 1: there is no event to remove below it, and 0 must not take the whole stream along.
     """
+    if version < 1:
+        return 0
+
     log.info(f"Removing events from version {version} of the stream {stream_id}...")
     with db.get_connection() as conn:
         with conn.cursor() as cur:

@@ -1,4 +1,4 @@
-"""Removing an event on the Streams page removes it and every later one, the totals follow and the version is reused."""
+"""Removing an event on the Streams page removes it and every later one, the totals follow, the version is reused and a stream can be emptied."""
 
 import datetime as dt
 
@@ -31,6 +31,8 @@ def journey(mv):
     stream_id = mv.seed["checking"]
     savings_before = mv.api("GET", "api/main/indicators")["savings"]
     seeded = versions(mv, stream_id)
+    # what the account holds before the journey, which leaves the totals when its stream is emptied
+    account_balance = mv.api("GET", f"api/streams/{stream_id}/events")[0]["data"]["balance"]
 
     add_deposit(mv, "300", "To be removed one")
     add_deposit(mv, "200", "To be removed two")
@@ -76,3 +78,25 @@ def journey(mv):
     add_deposit(mv, "50", "Reused version")
     mv.check(versions(mv, stream_id) == [first_removed, *seeded], "the next event reuses the removed version")
     mv.eventually(lambda: mv.api("GET", "api/main/indicators")["savings"] == savings_before + 50, "only the new deposit is counted in savings")
+
+    # the first event takes every other one along and leaves a stream with no events
+    open_checking(mv)
+    events = mv.tile("Events")
+    events.get_by_text("Reused version").wait_for()
+    remove_buttons = events.get_by_role("button", name="Remove")
+    remove_buttons.nth(remove_buttons.count() - 1).click()
+    popup = mv.page.locator(".swal2-popup")
+    popup.locator(".swal2-title", has_text=f"Remove {len(seeded) + 1} events?").wait_for()
+    popup.locator(".swal2-confirm").click()
+    mv.accept_alert("Success!", "all-events-removed")
+
+    mv.check(versions(mv, stream_id) == [], "no event is left in the stream")
+    mv.check(mv.api("GET", f"api/streams/{stream_id}")["version"] == 0, "the stream is back at version 0")
+    mv.eventually(lambda: events.get_by_role("button", name="Remove").count() == 0, "the events table is empty without a reload")
+    mv.shot("stream-without-events")
+    mv.eventually(lambda: mv.api("GET", "api/main/indicators")["savings"] == savings_before - account_balance, "savings no longer count the emptied account")
+
+    # an emptied stream takes a first event again
+    add_deposit(mv, "10", "First again")
+    mv.check(versions(mv, stream_id) == [1], "the first event of the emptied stream gets version 1")
+    mv.eventually(lambda: mv.api("GET", "api/main/indicators")["savings"] == savings_before - account_balance + 10, "only the new deposit is counted in savings")

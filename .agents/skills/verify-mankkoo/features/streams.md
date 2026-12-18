@@ -36,7 +36,7 @@ $V run .agents/skills/verify-mankkoo/journeys/streams_remove_events.py          
 
 ## Gotchas
 
-- `STR-6`: `Remove` on a row removes that version and every later one; the confirmation lists them all. The rows are only marked `removed_at` in the database. Run it after `streams_event_without_balance.py` if both are needed: it adds and removes its own deposits on `Verify Checking`, and ends with one more deposit.
+- `STR-6`: `Remove` on a row removes that version and every later one; the confirmation lists them all. The rows are only marked `removed_at` in the database. Run it after `streams_event_without_balance.py` if both are needed: it adds and removes its own deposits on `Verify Checking`, then removes the seeded deposit as well and ends with one new deposit on the emptied stream.
 - `STR-4`, `STR-5`: for `MoneyDeposited` and `MoneyWithdrawn` on account and retirement streams the backend works out `balance` and takes the sign from the event type. An amount that is not a number is refused, and the alert says why.
 - The dialog stays open after `Submit` and the page behind it is stale: `Close`, reload, reopen the stream. A second event without reloading reuses the version and fails.
 - The form's column headers read `Value | Property`, but the first column is the property.
