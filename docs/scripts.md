@@ -8,7 +8,7 @@ Deposits and withdrawals added by hand on the Streams page used to be stored wit
 
 For every `account` and `retirement` stream the script walks the events in version order and, for each `MoneyDeposited` or `MoneyWithdrawn` without a balance, stores the previous balance plus or minus the amount, with a numeric amount (a withdrawal as a negative one), by the same rule as new events. It changes only the data of those events: versions, dates and types stay, and balances already stored are never changed. When a stored balance right after a repaired event does not follow from it, the script reports that balance and leaves it. An amount that is not a number is reported and the events after it in that stream are left alone.
 
-1. **Back up the database first**, with `task backup db=<name>` from the repository root. A repair cannot be undone from the application.
+1. **Back up the database first.** `task backup db=<name>` from the repository root dumps the database of the `mankkoo-postgres` container; a database elsewhere needs its own backup. A repair cannot be undone from the application.
 2. Point the script at the database with `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME` and `DB_PASSWORD`, then list what would change. Nothing is changed:
 
     ```bash

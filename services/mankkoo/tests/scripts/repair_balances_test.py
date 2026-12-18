@@ -73,15 +73,15 @@ def test_with_confirmation_it_fills_balances_and_makes_amounts_numeric_without_r
         "MoneyDeposited",
         {"title": "Imported", "amount": 10.0, "balance": 1260.0, "currency": "PLN"},
     )
-    imported = __stored(account)[0], __stored(account)[3]
+    first, last = __stored(account)[0], __stored(account)[3]
 
     repair_balances.main(["--confirm"])
 
     assert __stored(account) == [
-        imported[0],
+        first,
         (2, {"title": "Old", "amount": 300.0, "currency": "PLN", "balance": 1300.0}),
         (3, {"title": "Old", "amount": -50.0, "currency": "PLN", "balance": 1250.0}),
-        imported[1],
+        last,
     ]
     capsys.readouterr()
 
