@@ -12,6 +12,7 @@ affects only the figures that depend on it.
 """
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum, auto
 from functools import cached_property
@@ -247,6 +248,54 @@ def profit_of(positions: Iterable[Position]) -> Profit:
         profit=_to_grosze(value - deposited),
         percentage=percentage,
     )
+
+
+def time_weighted_return(
+    investments: Iterable[Sequence[tuple[date, Position]]],
+) -> Decimal | None:
+    """Time-weighted return of investments read together, over all of their history.
+
+    Each investment is its positions in version order, each with the day it is dated.
+    The history is cut at every purchase and sale, and the returns of the pieces are
+    chained, so when money was added or taken out does not change the result. Within a
+    piece the investments' Current values are added up as of the end of their latest
+    event, and events of one day are taken in the order given.
+
+    Missing when nothing was ever held, as there is no return to measure. A piece that
+    starts without any value (the first purchase, or one after everything was sold) has
+    no return and is skipped. Not annualised.
+    """
+    steps = sorted(
+        (
+            (day, key, position)
+            for key, positions in enumerate(investments)
+            for day, position in positions
+        ),
+        key=lambda step: step[0],
+    )
+
+    value_of: dict[int, Decimal] = {}
+    total = start = Decimal(0)
+    growth = Decimal(1)
+    measured = False
+    for _, key, position in steps:
+        total += position.current_value - value_of.get(key, Decimal(0))
+        value_of[key] = position.current_value
+        kind = _kind(position.event)
+        if kind is _Kind.PRICE_UPDATE:
+            continue
+        money = _money(position.event)
+        # the value just before the money moved: what a purchase added is taken off,
+        # what a sale paid out is put back
+        before = total - money if kind is _Kind.PURCHASE else total + money
+        if start > 0:
+            growth *= before / start
+            measured = True
+        start = total
+    if start > 0:
+        growth *= total / start
+        measured = True
+    return (growth - 1).quantize(Decimal("0.0001"), ROUND_HALF_UP) if measured else None
 
 
 def record(

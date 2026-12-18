@@ -44,6 +44,8 @@ export default function Investments() {
     isFetchingInvestmentsInWallet,
     walletProfit,
     isFetchingWalletProfit,
+    timeWeightedReturn,
+    isFetchingTimeWeightedReturn,
     investmentTypeDistributionPerWallet,
     investmentTransactions,
     isFetchingInvestmentTransactions,
@@ -311,6 +313,13 @@ export default function Investments() {
 
     return (
       <div className="mainContainer">
+        <div className="gridItem">
+          <Indicator
+            headline="Time-weighted return (all time)"
+            text={profitPercentageOrDash(timeWeightedReturn?.wallets?.[walletName] ?? null)}
+            isFetching={isFetchingTimeWeightedReturn}
+          />
+        </div>
         <div className="gridItem span4Columns">
           <TileHeader headline="Investments" subHeadline={`Active investments in the '${walletName}' wallet with their Profit. The total covers every investment of the wallet, but not savings accounts.`} />
           {isFetchingInvestmentsInWallet || isFetchingWalletProfit ? <Loader /> :
@@ -363,7 +372,7 @@ export default function Investments() {
   }, [
     investmentsTableData, isFetchingInvestmentsInWallet, invTypeDistPerWalletPie, invTypeDistPerWalletTable,
     investmentsRowIds, selectedInvestmentId, selectedInvestment, transactionsTableData, isFetchingInvestmentTransactions,
-    isFetchingWalletProfit, depositedVsValueHistoryByTypePerWallet,
+    isFetchingWalletProfit, depositedVsValueHistoryByTypePerWallet, timeWeightedReturn, isFetchingTimeWeightedReturn,
   ]);
 
   return (
@@ -396,6 +405,13 @@ export default function Investments() {
       </div>
       <div className="gridItem">
         <Indicator headline="Investments vs inflation" text="no data" textColor="#ED6B53" />
+      </div>
+      <div className="gridItem">
+        <Indicator
+          headline="Time-weighted return (all time)"
+          text={profitPercentageOrDash(timeWeightedReturn?.overall ?? null)}
+          isFetching={isFetchingTimeWeightedReturn}
+        />
       </div>
 
       <div className="gridItem span2Columns">

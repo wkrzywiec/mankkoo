@@ -48,6 +48,11 @@ class InvestmentStream:
         """Figures after the last event. Only for a stream that has events."""
         return self._positions[-1]
 
+    @property
+    def dated_positions(self) -> list[tuple[date, calculation.Position]]:
+        """Figures after each event, with the day the event is dated."""
+        return [(e.visible_from, p) for e, p in zip(self.events, self._positions)]
+
     @cached_property
     def _timeline(self) -> tuple[list[date], list[int]]:
         """Event dates in order, each with the latest version (as an index) dated by then."""
@@ -189,6 +194,26 @@ def load_wallet_profit(wallet: str) -> dict:
     return {
         "closed": __profit_json(calculation.profit_of(closed)) if closed else None,
         "total": __profit_json(calculation.profit_of(s.current for s in in_wallet)),
+    }
+
+
+def load_time_weighted_returns() -> dict:
+    """Time-weighted return over all history, overall and per wallet.
+
+    Overall leaves out investments excluded from Wealth; a wallet covers every investment
+    in it, like its Profit. Closed investments count in both."""
+    all_streams = load_investment_streams()
+    streams = [s for s in all_streams if s.events]
+
+    def twr(group) -> float | None:
+        return __as_float(
+            calculation.time_weighted_return(s.dated_positions for s in group)
+        )
+
+    wallets = sorted({s.wallet for s in all_streams if s.wallet})
+    return {
+        "overall": twr(s for s in streams if s.in_wealth),
+        "wallets": {w: twr(s for s in streams if s.wallet == w) for w in wallets},
     }
 
 

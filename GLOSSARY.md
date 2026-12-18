@@ -18,6 +18,10 @@ _Avoid_: Balance (for investments)
 Current value minus Deposited, including profit already taken through sales.
 _Avoid_: Gain, results
 
+**Time-weighted return (TWR)**:
+How much one zloty held in the investments has grown over all their history, with the history cut at every purchase and sale so that when money was added or taken out does not matter. A share, not annualised. Overall it leaves out investments excluded from Wealth; for a Wallet it covers every investment in it, Closed investments too.
+_Avoid_: Return, yield
+
 **Sale**:
 Units leaving an investment in exchange for money. A bond maturity is a sale.
 _Avoid_: Redemption

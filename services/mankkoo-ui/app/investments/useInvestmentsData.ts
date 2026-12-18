@@ -1,5 +1,5 @@
 import { useGetHttp } from "@/hooks/useHttp";
-import { InvetsmentsIndicatorsResponse, InvestmentTypesDistributionResponse, WalletsDistributionResponse, WalletsResponse, InvestmentStreamResponse, InvestmentTypesDistributionPerWalletsResponse, InvestmentTransaction, DepositedVsValueHistory, DepositedVsValueHistoryPerWallet, DepositedVsValueHistoryByTypePerWallet, DepositedVsValueItem, DepositedVsValuePerWalletItem, WalletProfitResponse } from "@/api/InvestmentsPageResponses";
+import { InvetsmentsIndicatorsResponse, InvestmentTypesDistributionResponse, WalletsDistributionResponse, WalletsResponse, InvestmentStreamResponse, InvestmentTypesDistributionPerWalletsResponse, InvestmentTransaction, DepositedVsValueHistory, DepositedVsValueHistoryPerWallet, DepositedVsValueHistoryByTypePerWallet, DepositedVsValueItem, DepositedVsValuePerWalletItem, WalletProfitResponse, TimeWeightedReturnResponse } from "@/api/InvestmentsPageResponses";
 
 export function useInvestmentsData(selectedWallet: string, selectedInvestmentId: string | undefined) {
   const {
@@ -30,6 +30,11 @@ export function useInvestmentsData(selectedWallet: string, selectedInvestmentId:
     fetchedData: walletProfit,
     isFetching: isFetchingWalletProfit,
   } = useGetHttp<WalletProfitResponse>(`/investments/profit?wallet=${selectedWallet}`, !!selectedWallet);
+
+  const {
+    fetchedData: timeWeightedReturn,
+    isFetching: isFetchingTimeWeightedReturn,
+  } = useGetHttp<TimeWeightedReturnResponse>('/investments/twr');
 
   const {
     fetchedData: investmentTypeDistributionPerWallet,
@@ -79,6 +84,8 @@ export function useInvestmentsData(selectedWallet: string, selectedInvestmentId:
     isFetchingInvestmentsInWallet,
     walletProfit,
     isFetchingWalletProfit,
+    timeWeightedReturn,
+    isFetchingTimeWeightedReturn,
     investmentTypeDistributionPerWallet,
     investmentTransactions,
     isFetchingInvestmentTransactions,
