@@ -605,6 +605,107 @@ def test_events_are_loaded_for_stream(test_client):
     assert payload[2]["version"] == 1
 
 
+def test_removing_an_event_removes_it_and_every_later_one(test_client):
+    # GIVEN
+    stream = __account_with_three_operations()
+
+    # WHEN
+    response = test_client.delete(f"/api/streams/{stream.id}/events/2")
+
+    # THEN
+    assert response.status_code == 200
+    assert response.get_json() == {"removed": 2}
+
+    events = test_client.get(f"/api/streams/{stream.id}/events").get_json()
+    assert [event["version"] for event in events] == [1]
+    details = test_client.get(f"/api/streams/{stream.id}").get_json()
+    assert details["version"] == 1
+
+
+def test_an_event_added_after_a_removal_gets_the_removed_version(test_client):
+    # GIVEN
+    stream = __account_with_three_operations()
+    test_client.delete(f"/api/streams/{stream.id}/events/3")
+
+    # WHEN
+    response = test_client.post(
+        f"/api/streams/{stream.id}/events",
+        data=json.dumps(
+            {
+                "type": "MoneyDeposited",
+                "data": {"amount": 5.0},
+                "occuredAt": "2021-02-01",
+                "version": 3,
+            }
+        ),
+        headers=__headers(),
+    )
+
+    # THEN
+    assert response.status_code == 201
+    assert response.get_json()["version"] == 3
+    events = test_client.get(f"/api/streams/{stream.id}/events").get_json()
+    assert [event["version"] for event in events] == [3, 2, 1]
+
+
+def test_a_stream_with_every_event_removed_accepts_a_first_event(test_client):
+    # GIVEN
+    stream = __account_with_three_operations()
+    assert test_client.delete(f"/api/streams/{stream.id}/events/1").status_code == 200
+    assert test_client.get(f"/api/streams/{stream.id}/events").get_json() == []
+
+    # WHEN
+    response = test_client.post(
+        f"/api/streams/{stream.id}/events",
+        data=json.dumps(
+            {
+                "type": "AccountOpened",
+                "data": {"balance": 0.0},
+                "occuredAt": "2021-02-01",
+                "version": 1,
+            }
+        ),
+        headers=__headers(),
+    )
+
+    # THEN
+    assert response.status_code == 201
+    assert response.get_json()["version"] == 1
+
+
+def test_an_event_is_not_removed__if_the_stream_does_not_exist(test_client):
+    response = test_client.delete(
+        "/api/streams/c722f508-49b0-4d89-955e-f85322dffcb8/events/1"
+    )
+
+    assert response.status_code == 404
+
+
+def test_an_event_is_not_removed__if_the_version_does_not_exist(test_client):
+    # GIVEN
+    stream = __account_with_three_operations()
+
+    # WHEN
+    response = test_client.delete(f"/api/streams/{stream.id}/events/4")
+
+    # THEN
+    assert response.status_code == 404
+    events = test_client.get(f"/api/streams/{stream.id}/events").get_json()
+    assert len(events) == 3
+
+
+def test_a_removed_event_cannot_be_removed_again(test_client):
+    # GIVEN
+    stream = __account_with_three_operations()
+    test_client.delete(f"/api/streams/{stream.id}/events/3")
+
+    # WHEN
+    response = test_client.delete(f"/api/streams/{stream.id}/events/3")
+
+    # THEN
+    assert response.status_code == 404
+
+
 def test_stream_metadata_are_updated(test_client):
     # GIVEN
     stream = es.Stream(
@@ -772,6 +873,32 @@ def test_wallets_are_empty__if_there_are_no_streams(test_client):
     assert response.get_json() == []
 
 
+def __account_with_three_operations() -> es.Stream:
+    account = td.an_account_with_operations(
+        [
+            {"date": "02-01-2021", "operation": 100},
+            {"date": "03-01-2021", "operation": -30},
+        ]
+    )
+    es.create([account["stream"]])
+    es.store(account["events"])
+    return account["stream"]
+
+
 def __headers():
     mimetype = "application/json"
     return {"Content-Type": mimetype, "Accept": mimetype}
+
+
+def test_no_event_is_removed__if_version_zero_is_given(test_client):
+    # GIVEN
+    stream = __account_with_three_operations()
+
+    # WHEN
+    response = test_client.delete(f"/api/streams/{stream.id}/events/0")
+
+    # THEN
+    assert response.status_code == 404
+    events = test_client.get(f"/api/streams/{stream.id}/events").get_json()
+    assert len(events) == 3
+    assert test_client.get(f"/api/streams/{stream.id}").get_json()["version"] == 3

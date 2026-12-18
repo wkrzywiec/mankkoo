@@ -33,3 +33,13 @@
 .tab-content.active {
     display: block;
 }
+
+.removeEventsDialog {
+    text-align: left;
+}
+
+.removeEventsList {
+    max-height: 40vh;
+    overflow-y: auto;
+    font-size: 0.8em;
+}

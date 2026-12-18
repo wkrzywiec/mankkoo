@@ -9,11 +9,12 @@ Every account and investment is a stream. The owner creates streams, edits their
 - `STR-3` Edit metadata and labels, such as `include_in_wealth`, and pick the wallet from a dropdown.
 - `STR-4` Add an event.
 - `STR-5` An account event added here counts like an imported one.
+- `STR-6` Remove an event: it and every later event of the stream go, after a confirmation.
 
 ## How to get to it (user POV)
 
 - Menu: `Streams`, route `/streams`.
-- Buttons: `Add stream` (top right), `Edit` on `Stream summary`, `Add event` on `Events`.
+- Buttons: `Add stream` (top right), `Edit` on `Stream summary`, `Add event` on `Events`, `Remove` on each row of `Events`.
 
 ## Driving it with mankkoo_verify
 
@@ -22,6 +23,7 @@ Preconditions: seeded instance where these journeys have not run yet.
 ```bash
 $V run .agents/skills/verify-mankkoo/journeys/streams.py                        # STR-1..4
 $V run .agents/skills/verify-mankkoo/journeys/streams_event_without_balance.py  # STR-5
+$V run .agents/skills/verify-mankkoo/journeys/streams_remove_events.py          # STR-6
 ```
 
 - **Pick a tab:** `mv.page.get_by_role("tab", name="Accounts", exact=True).click()`; tabs: `Accounts`, `Investments`, `Stocks`, `Retirement`, `Real Estate`, `Inactive Streams`.
@@ -35,6 +37,7 @@ $V run .agents/skills/verify-mankkoo/journeys/streams_event_without_balance.py  
 
 ## Gotchas
 
+- `STR-6`: `Remove` on a row removes that version and every later one; the confirmation lists them all. The rows are only marked `removed_at` in the database. Run it after `streams_event_without_balance.py` if both are needed: it adds and removes its own deposits on `Verify Checking`, then removes the seeded deposit as well and ends with one new deposit on the emptied stream.
 - `STR-4`, `STR-5`: for `MoneyDeposited` and `MoneyWithdrawn` on account and retirement streams the backend works out `balance` and takes the sign from the event type. An amount that is not a number is refused, and the alert says why.
 - The dialog stays open after `Submit` and the page behind it is stale: `Close`, reload, reopen the stream. A second event without reloading reuses the version and fails.
 - The form's column headers read `Value | Property`, but the first column is the property.
