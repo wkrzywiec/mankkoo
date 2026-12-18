@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import mankkoo.database as db
 import mankkoo.event_store as es
 import mankkoo.views as views
 from mankkoo.app import handle_notification
@@ -609,13 +610,17 @@ def test_history_follows_event_versions():
                 "ETFBought",
                 {"totalValue": 1000, "balance": 1000, "units": 10},
             ),
-            # dated before the purchase it follows
             (
-                datetime(2024, 1, 10),
+                datetime(2024, 2, 10),
                 "ETFSold",
                 {"totalValue": 600, "balance": 500, "units": 5},
             ),
         )
+    )
+    # a stream stored before dates were checked (docs/adr/0002): the sale is dated before the purchase it follows
+    db.execute(
+        "UPDATE events SET occured_at = %s WHERE stream_id = %s AND version = 2;",
+        (datetime(2024, 1, 10), str(etf.id)),
     )
 
     history = _updated_view(views.investment_deposited_vs_value_history_key)

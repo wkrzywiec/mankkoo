@@ -1,12 +1,25 @@
 import json
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
+
+import psycopg2
 
 import mankkoo.database as db
 from mankkoo.base_logger import log
 
 log.basicConfig(level=log.DEBUG)
+
+
+class EventDatedBeforeLatest(Exception):
+    """An event is dated before the latest event of its stream (docs/adr/0002)."""
+
+    def __init__(self, latest_date: date):
+        self.latest_date = latest_date
+        super().__init__(
+            f"The latest event of this stream is dated {latest_date.isoformat()}. "
+            "An event cannot be dated before it."
+        )
 
 
 class Stream:
@@ -146,18 +159,25 @@ def store(events: list[Event]):
         with conn.cursor() as cur:
             for event in events:
                 log.info(f"Storing {event}...")
-                cur.execute(
-                    "SELECT append_event(%s::uuid, %s::jsonb, %s::text, %s::uuid, %s::text, %s, %s::bigint);",
-                    (
-                        str(event.id),
-                        json.dumps(event.data),
-                        event.event_type,
-                        str(event.stream_id),
-                        event.stream_type,
-                        event.occured_at,
-                        event.version,
-                    ),
-                )
+                try:
+                    cur.execute(
+                        "SELECT append_event(%s::uuid, %s::jsonb, %s::text, %s::uuid, %s::text, %s, %s::bigint);",
+                        (
+                            str(event.id),
+                            json.dumps(event.data),
+                            event.event_type,
+                            str(event.stream_id),
+                            event.stream_type,
+                            event.occured_at,
+                            event.version,
+                        ),
+                    )
+                except psycopg2.Error as error:
+                    if error.pgcode == db.EVENT_DATED_BEFORE_LATEST:
+                        raise EventDatedBeforeLatest(
+                            date.fromisoformat(str(error.diag.message_detail))
+                        ) from error
+                    raise
             conn.commit()
     log.info("All events have been stored")
 

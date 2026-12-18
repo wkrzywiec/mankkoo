@@ -149,6 +149,88 @@ def test_event_is_not_stored_if_it_skips_couple_versions():
     assert len(saved_events) == 1
 
 
+@pytest.mark.parametrize(
+    "type_of_stream", ["account", "investment", "stocks", "retirement"]
+)
+def test_event_dated_before_the_latest_event_is_refused_for_every_stream_type(
+    type_of_stream,
+):
+    # given
+    id_of_stream = uuid.uuid4()
+    es.store([es.Event(type_of_stream, id_of_stream, "Opened", {}, occured_at)])
+
+    # when
+    with pytest.raises(es.EventDatedBeforeLatest) as refusal:
+        es.store(
+            [
+                es.Event(
+                    type_of_stream,
+                    id_of_stream,
+                    "Changed",
+                    {},
+                    occured_at - timedelta(days=1),
+                    2,
+                )
+            ]
+        )
+
+    # then
+    assert refusal.value.latest_date == occured_at.date()
+    assert len(__load_events(id_of_stream)) == 1
+
+
+def test_event_dated_the_same_as_the_latest_event_is_stored():
+    # given
+    es.store([initEvent])
+
+    # when
+    es.store(
+        [
+            es.Event(
+                stream_type,
+                stream_id,
+                "MoneyDeposited",
+                moneyDepositedData,
+                occured_at,
+                2,
+            )
+        ]
+    )
+
+    # then
+    assert len(__load_events(stream_id)) == 2
+
+
+def test_events_of_one_batch_must_not_go_backwards_and_none_of_them_is_stored():
+    # given
+    events = [
+        initEvent,
+        es.Event(
+            stream_type,
+            stream_id,
+            "MoneyDeposited",
+            moneyDepositedData,
+            occured_at + timedelta(days=2),
+            2,
+        ),
+        es.Event(
+            stream_type,
+            stream_id,
+            "MoneyWithdrawn",
+            moneyWithdrawnData,
+            occured_at + timedelta(days=1),
+            3,
+        ),
+    ]
+
+    # when
+    with pytest.raises(es.EventDatedBeforeLatest):
+        es.store(events)
+
+    # then
+    assert __load_events(stream_id) == []
+
+
 def test_load_events():
     # given
     events = [
@@ -332,3 +414,38 @@ def __load_events(stream_id: uuid.UUID) -> list[es.Event]:
                 )
 
     return result
+
+
+def test_event_can_be_stored_before_a_removed_event__so_that_a_forgotten_one_is_added():
+    # given
+    es.store(
+        [
+            initEvent,
+            es.Event(
+                stream_type,
+                stream_id,
+                "MoneyDeposited",
+                moneyDepositedData,
+                occured_at + timedelta(days=5),
+                2,
+            ),
+        ]
+    )
+    es.remove_events_from(stream_id, 2)
+
+    # when
+    es.store(
+        [
+            es.Event(
+                stream_type,
+                stream_id,
+                "MoneyDeposited",
+                moneyDepositedData,
+                occured_at + timedelta(days=2),
+                2,
+            )
+        ]
+    )
+
+    # then
+    assert [event.version for event in es.load(stream_id)] == [1, 2]

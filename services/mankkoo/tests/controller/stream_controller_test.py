@@ -504,6 +504,23 @@ def test_events_are_added_to_stream(test_client):
     assert payload["version"] == 1
 
 
+def test_event_is_not_added_to_stream__if_it_is_dated_before_the_latest_event(
+    test_client,
+):
+    # GIVEN
+    stream = td.any_account_stream()
+    es.create([stream])
+    __add_event(test_client, stream, "AccountOpened", "2019-08-24", 1)
+
+    # WHEN
+    response = __add_event(test_client, stream, "AccountOpened", "2019-08-23", 2)
+
+    # THEN
+    assert response.status_code == 400
+    assert "2019-08-24" in response.get_json()["message"]
+    assert es.get_stream_by_id(stream.id).version == 1
+
+
 @pytest.mark.parametrize(
     "stream_type, subtype, event_type",
     [
@@ -907,6 +924,21 @@ def test_wallets_are_empty__if_there_are_no_streams(test_client):
     # THEN
     assert response.status_code == 200
     assert response.get_json() == []
+
+
+def __add_event(test_client, stream, event_type, occured_at, version):
+    return test_client.post(
+        f"/api/streams/{stream.id}/events",
+        data=json.dumps(
+            {
+                "type": event_type,
+                "data": {},
+                "occuredAt": occured_at,
+                "version": version,
+            }
+        ),
+        headers=__headers(),
+    )
 
 
 def __account_with_three_operations() -> es.Stream:

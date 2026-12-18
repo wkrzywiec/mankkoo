@@ -45,6 +45,9 @@ stock_columns = [
 total_columns = ["Date", "Total"]
 total_monthly_columns = ["Date", "Income", "Spending", "Profit"]
 
+# SQLSTATE raised by the append_event function for an event dated before the latest one
+EVENT_DATED_BEFORE_LATEST = "MK001"
+
 
 def init_db():
     log.info("Initializing database with tables and functions...")
@@ -106,6 +109,7 @@ def init_db():
             DECLARE
                 stream_version int;
                 error_message text;
+                latest_occured_at timestamp with time zone;
             BEGIN
 
                 -- get stream version
@@ -131,6 +135,18 @@ def init_db():
                 -- check optimistic concurrency
                 IF expected_stream_version IS NOT NULL AND stream_version != expected_stream_version THEN
                     RAISE EXCEPTION 'Expecting "%', stream_version || '" as next stream version but "' || expected_stream_version || '" was provided';
+                END IF;
+
+                -- dates never go backwards within a stream (docs/adr/0002); the same date is allowed
+                SELECT e.occured_at INTO latest_occured_at
+                FROM events AS e
+                WHERE e.stream_id = append_event.stream_id AND e.removed_at IS NULL
+                ORDER BY e.version DESC
+                LIMIT 1;
+
+                IF latest_occured_at IS NOT NULL AND occured_at::date < latest_occured_at::date THEN
+                    RAISE EXCEPTION 'Event dated % is older than the latest event of the stream, dated %', occured_at::date, latest_occured_at::date
+                        USING ERRCODE = 'MK001', DETAIL = latest_occured_at::date::text;
                 END IF;
 
                 -- append event

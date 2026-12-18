@@ -276,3 +276,38 @@ def test_create_treasury_bonds_priced_event_sets_price_per_unit():
     assert events[1].event_type == "TreasuryBondsPriced"
     assert events[1].data["pricePerUnit"] == 150.0
     assert events[1].data["balance"] == 1500.0
+
+
+def test_investment_event_dated_before_the_latest_event_is_refused_with_its_date():
+    stream = es.Stream(
+        id=uuid.uuid4(),
+        type="stocks",
+        subtype="ETF",
+        name="Test ETF",
+        bank="Broker X",
+        active=True,
+        version=0,
+        metadata={},
+        labels={"wallet": "Personal"},
+    )
+    es.create([stream])
+    __buy(stream, "2026-02-15")
+
+    payload, status = __buy(stream, "2026-02-14")
+
+    assert status == 400
+    assert payload["result"] == "Failure"
+    assert "2026-02-15" in payload["details"]
+    assert len(es.load(stream.id)) == 1
+
+
+def __buy(stream: es.Stream, occured_at: str):
+    return investment.create_investment_event_entry(
+        {
+            "streamId": str(stream.id),
+            "eventType": "buy",
+            "occuredAt": occured_at,
+            "units": 10.0,
+            "totalValue": 1000.0,
+        }
+    )

@@ -147,9 +147,11 @@ export function uploadFile(apiPath: string, file: File) {
     })
     .catch(error => {
         console.error(error);
+        // a 400 says why the file was refused, in words meant for the user
+        const reason = error.response?.status === 400 ? error.response.data?.details : undefined;
         MySwal.fire({
             title: 'Error!',
-            text: 'There was a problem with file upload',
+            text: reason || 'There was a problem with file upload',
             icon: 'error',
             confirmButtonText: 'Ok'
         })

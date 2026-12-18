@@ -82,6 +82,9 @@ def create_investment_event_entry(data: Dict[str, Any]) -> Tuple[Dict[str, Any],
             "streamVersion": next_version,
         }, 201
 
+    except es.EventDatedBeforeLatest as ex:
+        log.info(f"Refused investment event: {ex}")
+        return __failure(str(ex))
     except ValueError as ex:
         log.error(f"Validation error: {ex}", exc_info=True)
         return __failure(str(ex))

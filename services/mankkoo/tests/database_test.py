@@ -21,14 +21,15 @@ def test_database_password_is_not_logged_when_a_connection_is_opened(
 
 def test_a_database_created_before_events_could_be_removed_is_migrated_and_keeps_its_events():
     # GIVEN a database with the old shape: no removed_at and a plain unique version
+    # (the events are stored first, because append_event reads removed_at until init_db replaces it)
+    account = dt.an_account_with_operations([{"date": "02-01-2021", "operation": 100}])
+    es.create([account["stream"]])
+    es.store(account["events"])
     db.execute("""
         DROP INDEX IF EXISTS events_live_stream_and_version;
         ALTER TABLE events DROP COLUMN IF EXISTS removed_at;
         ALTER TABLE events ADD CONSTRAINT events_stream_and_version UNIQUE (stream_id, version);
     """)
-    account = dt.an_account_with_operations([{"date": "02-01-2021", "operation": 100}])
-    es.create([account["stream"]])
-    es.store(account["events"])
 
     # WHEN it is initialised again, which also happens on every restart
     db.init_db()
