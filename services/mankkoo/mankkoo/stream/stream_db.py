@@ -63,6 +63,27 @@ def load_streams(active: bool, type: str) -> list[Stream]:
     return result
 
 
+def load_wallets() -> list[str]:
+    log.info("Loading wallet names used by streams...")
+
+    query = """
+    SELECT DISTINCT
+        labels->>'wallet' AS wallet
+    FROM
+        streams
+    WHERE
+        COALESCE(labels->>'wallet', '') <> ''
+    ORDER BY
+        wallet
+    ;
+    """
+
+    with db.get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query)
+            return [row[0] for row in cur.fetchall()]
+
+
 class StreamsQueryResult(Schema):
     id = String()
     type = String()
