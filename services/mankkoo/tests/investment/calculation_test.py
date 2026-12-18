@@ -1,6 +1,7 @@
 """The investment calculation module, tested without a database."""
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -613,3 +614,96 @@ def test_profit_of_rounds_to_grosze():
     result = _profit_of([bought("100.005", 0, 1)])
 
     assert result.deposited == Decimal("100.01")
+
+
+def _twr(*investments):
+    """Each investment is a list of (day, event); the TWR is read the way the app reads it."""
+    return calculation.time_weighted_return(
+        [
+            [
+                (date(2024, 1, day), position)
+                for (day, _), position in zip(
+                    events, calculation.history("stocks", [e for _, e in events])
+                )
+            ]
+            for events in investments
+        ]
+    )
+
+
+def _sold(total, units):
+    return Recorded("ETFSold", {"totalValue": total, "units": -units})
+
+
+def test_twr_is_the_growth_of_one_zloty_whatever_the_money_added_between_price_updates():
+    # +20%, then 1200 more is added at the new price, then +10% on the whole 2400:
+    # 1.2 * 1.1 - 1 = 32%, where Profit / Deposited would give 20%
+    twr = _twr(
+        [
+            (1, bought(1000, 1000, 10)),
+            (2, priced(1200)),
+            (3, bought(1200, 2400, 10)),
+            (4, priced(2640)),
+        ]
+    )
+
+    assert twr == Decimal("0.32")
+
+
+def test_twr_ignores_money_taken_out_between_price_updates():
+    # +20%, half is sold for exactly its value, then +10% on what is left
+    twr = _twr(
+        [
+            (1, bought(1000, 1000, 10)),
+            (2, priced(1200)),
+            (3, _sold(600, 5)),
+            (4, priced(660)),
+        ]
+    )
+
+    assert twr == Decimal("0.32")
+
+
+def test_twr_counts_the_gain_of_a_sale_made_above_the_last_price():
+    # the half worth 600 is sold for 700: 1000 -> 1300 over that period, then +10%
+    twr = _twr(
+        [
+            (1, bought(1000, 1000, 10)),
+            (2, priced(1200)),
+            (3, _sold(700, 5)),
+            (4, priced(660)),
+        ]
+    )
+
+    assert twr == Decimal("0.43")
+
+
+def test_twr_of_investments_read_together_weighs_each_by_what_it_held_at_the_time():
+    # A grows 20% alone; B (1000) joins when A is worth 1200; A is then worth 1320
+    twr = _twr(
+        [(1, bought(1000, 1000, 10)), (2, priced(1200)), (4, priced(1320))],
+        [(3, bought(1000, 1000, 10))],
+    )
+
+    # two pieces: 1000 -> 1200 (x1.2), then 2200 -> 2320 (x1.0545)
+    assert twr == Decimal("0.2655")
+
+
+def test_twr_skips_the_time_nothing_was_held():
+    # +10%, everything sold, a gap, then bought again for 500 and +20%
+    twr = _twr(
+        [
+            (1, bought(1000, 1000, 10)),
+            (2, priced(1100)),
+            (3, _sold(1100, 10)),
+            (4, bought(500, 500, 5)),
+            (5, priced(600)),
+        ]
+    )
+
+    assert twr == Decimal("0.32")
+
+
+def test_twr_is_missing_when_nothing_was_ever_held():
+    assert _twr() is None
+    assert _twr([(1, priced(100))]) is None

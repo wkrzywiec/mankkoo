@@ -71,6 +71,13 @@ export interface WalletProfitResponse {
     total: ProfitFigures;
 }
 
+export interface TimeWeightedReturnResponse {
+    // share over all history, not annualised; missing without investments excluded from Wealth or when nothing was held
+    overall: number | null;
+    // every investment of the wallet, including those excluded from Wealth
+    wallets: Record<string, number | null>;
+}
+
 export interface InvestmentTransaction {
     occuredAt: string;
     eventType: string;

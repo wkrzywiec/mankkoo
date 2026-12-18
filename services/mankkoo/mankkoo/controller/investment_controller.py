@@ -127,6 +127,37 @@ def get_wallet_profit(query_data):
         abort(422, message=str(error))
 
 
+class TimeWeightedReturnResponse(Schema):
+    overall = Float(
+        allow_none=True,
+        metadata={
+            "description": "Without investments excluded from Wealth; missing when nothing was ever held."
+        },
+    )
+    wallets = Dict(
+        keys=String(),
+        values=Float(allow_none=True),
+        metadata={"description": "Return of each wallet, with every investment in it."},
+    )
+
+
+@investment_endpoints.get("/twr")
+@investment_endpoints.output(TimeWeightedReturnResponse, status_code=200)
+@investment_endpoints.doc(
+    summary="Time-weighted Return",
+    description=(
+        "Time-weighted return over all history, as a share (0.1 is 10%), not annualised: "
+        "overall and per wallet. The effect of when money was added or taken out is removed. "
+        "Calculated from the events when asked for. Savings accounts are not counted."
+    ),
+)
+def get_time_weighted_return():
+    try:
+        return investment_db.load_time_weighted_returns()
+    except calculation.UnknownEventType as error:
+        abort(422, message=str(error))
+
+
 class InvestmentTransaction(Schema):
     occuredAt = String()
     eventType = String()
