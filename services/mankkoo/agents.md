@@ -145,9 +145,9 @@ Streams can be excluded from wealth-total views via `labels["include_in_wealth"]
 { "wallet": "Personal" }                                 // included (default, backward-compat)
 ```
 
-Affected (wealth) views: `main-indicators`, `current-savings-distribution`, `total-history-per-day`, `investment-indicators`, `investment-types-distribution`.
+Affected (wealth) views: `main-indicators`, `current-savings-distribution`, `total-history-per-day`, `investment-indicators`, `investment-types-distribution`, `investment-deposited-vs-value`, `investment-deposited-vs-value-history`.
 
-Composition views (always include all): `investment-wallets-distribution`, `investment-types-distribution-per-wallet`.
+Composition views (always include all): `investment-wallets-distribution`, `investment-types-distribution-per-wallet`, `investment-deposited-vs-value-per-wallet`, `investment-deposited-vs-value-history-per-wallet`, `investment-deposited-vs-value-history-by-type-per-wallet`.
 
 SQL filter used in wealth views:
 ```sql

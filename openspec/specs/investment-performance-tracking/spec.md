@@ -10,19 +10,19 @@ Defines how the system tracks and exposes deposited amount (cost basis) versus c
 
 ### Requirement: Deposited vs Value Snapshot by Investment Type
 
-The system SHALL maintain a pre-computed view of the current deposited amount (cost basis) and current market value for each investment subtype across all active `investment` and `stocks` streams that are included in wealth.
+The system SHALL maintain a pre-computed view of the current deposited amount (cost basis) and current market value for each investment subtype across all `investment` and `stocks` streams that are included in wealth, closed ones too (inactive, or with nothing left in them), so that profit already earned does not disappear.
 
 Deposited amount is computed as: sum of `totalValue` from all `*Bought` events minus sum of `totalValue` from all `*Sold` and `*Matured` events for each stream.
 
 Current value is the `balance` field from the latest event (by version) for each stream.
 
-Only streams where `labels["include_in_wealth"]` is `null` or `"true"` are included.
+Only streams where `labels["include_in_wealth"]` is `null` or `"true"` are included, except in the per-wallet views below, which cover every stream of the wallet.
 
 #### Scenario: Snapshot reflects current deposited and value per type
 - **WHEN** an `investment-deposited-vs-value` view is requested
 - **THEN** the system returns a list of entries, one per subtype, each containing `type`, `deposited`, and `value`
 
-#### Scenario: Streams excluded from wealth are omitted
+#### Scenario: Streams excluded from wealth are omitted from the totals by type
 - **WHEN** a stream has `labels["include_in_wealth"] = "false"`
 - **THEN** that stream's events are excluded from the deposited and value totals
 
@@ -34,7 +34,7 @@ Only streams where `labels["include_in_wealth"]` is `null` or `"true"` are inclu
 
 ### Requirement: Deposited vs Value Snapshot by Wallet
 
-The system SHALL maintain a pre-computed view of the current deposited amount and current market value grouped by `labels["wallet"]` label across all active `investment` and `stocks` streams included in wealth.
+The system SHALL maintain a pre-computed view of the current deposited amount and current market value grouped by `labels["wallet"]` label across all `investment` and `stocks` streams, closed ones and ones excluded from wealth included, so that a wallet's profit covers every investment in it.
 
 #### Scenario: Snapshot reflects current deposited and value per wallet
 - **WHEN** an `investment-deposited-vs-value-per-wallet` view is requested
@@ -48,7 +48,7 @@ The system SHALL maintain a pre-computed view of the current deposited amount an
 
 ### Requirement: Deposited vs Value Time-Series History by Investment Type
 
-The system SHALL maintain a pre-computed time-series view showing deposited amount and market value at monthly intervals for each investment subtype and a synthetic `total` aggregate, for streams included in wealth.
+The system SHALL maintain a pre-computed time-series view showing deposited amount and market value at monthly intervals for each investment subtype and a synthetic `total` aggregate, for streams included in wealth, closed ones too.
 
 Monthly data points are derived from actual event dates (event-driven, not a dense calendar series). Each data point represents the state at the end of the month in which events occurred.
 
@@ -76,7 +76,7 @@ At each month-end point:
 
 ### Requirement: Deposited vs Value Time-Series History by Wallet
 
-The system SHALL maintain a pre-computed time-series view showing deposited amount and market value at monthly intervals grouped by `labels["wallet"]` label, plus a synthetic `total`, for streams included in wealth.
+The system SHALL maintain a pre-computed time-series view showing deposited amount and market value at monthly intervals grouped by `labels["wallet"]` label, plus a synthetic `total`, for every stream of each wallet, closed ones and ones excluded from wealth included.
 
 Same computation rules as the by-type history view, but grouped by wallet instead of subtype.
 
@@ -92,7 +92,7 @@ Same computation rules as the by-type history view, but grouped by wallet instea
 
 ### Requirement: Deposited vs Value Time-Series History by Type Within Wallet
 
-The system SHALL maintain a pre-computed time-series view showing deposited amount and market value at monthly intervals, broken down by investment subtype within each wallet, for streams included in wealth.
+The system SHALL maintain a pre-computed time-series view showing deposited amount and market value at monthly intervals, broken down by investment subtype within each wallet, for every stream of the wallet, closed ones and ones excluded from wealth included.
 
 For each wallet the result contains one series per subtype present in that wallet, plus a synthetic `total` series aggregating all subtypes within the wallet.
 

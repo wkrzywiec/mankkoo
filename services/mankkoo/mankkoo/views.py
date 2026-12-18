@@ -648,11 +648,17 @@ def __load_investment_types_distribution_per_wallet(
 
 
 def __deposited_and_value_by(
-    investments: list[InvestmentStream], key: Callable[[InvestmentStream], Hashable]
+    investments: list[InvestmentStream],
+    key: Callable[[InvestmentStream], Hashable],
+    wealth_only: bool = True,
 ) -> list[tuple]:
-    """(group, deposited, value) of investments in wealth, largest value first."""
+    """(group, deposited, value) of investments, closed ones included, largest value first.
+
+    `wealth_only=False` also counts the investments excluded from Wealth."""
     groups = defaultdict(list)
-    for stream in __with_events(investments):
+    for stream in __with_events(
+        investments, active_only=False, wealth_only=wealth_only
+    ):
         groups[key(stream)].append(stream.current)
     rows = [
         (
@@ -699,7 +705,7 @@ def __load_investment_deposited_vs_value_per_wallet(
             "value": float(value or 0),
         }
         for wallet, deposited, value in __deposited_and_value_by(
-            investments, lambda s: s.wallet or NO_WALLET
+            investments, lambda s: s.wallet or NO_WALLET, wealth_only=False
         )
     ]
 
@@ -714,10 +720,16 @@ def __investment_deposited_vs_value_per_wallet(
 
 
 def __monthly_deposited_and_value(
-    investments: list[InvestmentStream], key: Callable[[InvestmentStream], tuple]
+    investments: list[InvestmentStream],
+    key: Callable[[InvestmentStream], tuple],
+    wealth_only: bool = True,
 ) -> list[tuple]:
-    """(month, *group, deposited, value) at the end of every month that has an investment event."""
-    streams = [s for s in investments if s.active and s.in_wealth]
+    """(month, *group, deposited, value) at the end of every month that has an investment event.
+
+    Closed investments are included, so what they earned stays in the history.
+    `wealth_only=False` also counts the investments excluded from Wealth."""
+    # a stream without events is listed with nothing in it
+    streams = [s for s in investments if s.in_wealth or not wealth_only]
     months = sorted({event.month for s in streams for event in s.events})
 
     totals: dict = defaultdict(lambda: [Decimal(0), Decimal(0)])
@@ -788,7 +800,9 @@ def __load_investment_deposited_vs_value_history_per_wallet(
     investments: list[InvestmentStream],
 ) -> dict:
     log.info("Loading investment deposited vs value history by wallet...")
-    rows = __monthly_deposited_and_value(investments, lambda s: (s.wallet,))
+    rows = __monthly_deposited_and_value(
+        investments, lambda s: (s.wallet,), wealth_only=False
+    )
 
     all_months = sorted(set(r[0] for r in rows))
     all_wallets = sorted(set(r[1] for r in rows if r[1] is not None))
@@ -841,7 +855,9 @@ def __load_investment_deposited_vs_value_history_by_type_per_wallet(
     investments: list[InvestmentStream],
 ) -> dict:
     log.info("Loading investment deposited vs value history by type per wallet...")
-    rows = __monthly_deposited_and_value(investments, lambda s: (s.wallet, s.subtype))
+    rows = __monthly_deposited_and_value(
+        investments, lambda s: (s.wallet, s.subtype), wealth_only=False
+    )
 
     # rows: (month_start, wallet, subtype, deposited, value)
     all_months = sorted(set(r[0] for r in rows))

@@ -66,8 +66,8 @@ Streams can be excluded from wealth-total views via a label:
 - missing key → included (backward-compatible default)
 - anything else → excluded
 
-Wealth views: `main-indicators`, `current-savings-distribution`, `total-history-per-day`, `investment-indicators`, `investment-types-distribution`.
-Composition views (always include all): `investment-wallets-distribution`, `investment-types-distribution-per-wallet`.
+Wealth views: `main-indicators`, `current-savings-distribution`, `total-history-per-day`, `investment-indicators`, `investment-types-distribution`, `investment-deposited-vs-value`, `investment-deposited-vs-value-history`.
+Composition views (always include all): `investment-wallets-distribution`, `investment-types-distribution-per-wallet`, `investment-deposited-vs-value-per-wallet`, `investment-deposited-vs-value-history-per-wallet`, `investment-deposited-vs-value-history-by-type-per-wallet`.
 
 ## Component Relationships
 
