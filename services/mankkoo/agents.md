@@ -74,6 +74,7 @@ tests/
 
 - **Never INSERT into `events` directly.** Always use `es.store([event])`, which calls the `append_event()` PostgreSQL function.
 - **Never UPDATE an event.** To correct data, append a new correcting event.
+- **Never DELETE an event.** A removal is a soft delete: `es.remove_events_from(stream_id, version)` sets `removed_at` on that event and every later one, rewinds `streams.version` to `version - 1` and notifies the views listener. Every query on `events` must filter `removed_at IS NULL`.
 - **Version must be sequential per stream.** Always read `stream.version` first, then set `event.version = stream.version + 1`.
 - The `append_event` DB function handles optimistic concurrency — it will raise if the version is wrong.
 
@@ -99,12 +100,12 @@ Three tables (created by `database.py:init_db()` on startup — no migration too
 | Table | Purpose |
 |---|---|
 | `streams` | Financial entities (accounts, investments, stocks, retirement) |
-| `events` | Append-only event log; `UNIQUE(stream_id, version)` |
+| `events` | Append-only event log; unique `(stream_id, version)` among live events (`removed_at IS NULL`) |
 | `views` | Pre-computed JSONB blobs for fast API responses |
 
 Key columns on `streams`: `id UUID`, `type TEXT`, `subtype TEXT`, `name TEXT`, `active BOOLEAN`, `version BIGINT`, `metadata JSONB`, `labels JSONB`.
 
-Key columns on `events`: `id UUID`, `stream_id UUID`, `type TEXT`, `data JSONB`, `version BIGINT`, `occured_at TIMESTAMPTZ`, `added_at TIMESTAMPTZ`.
+Key columns on `events`: `id UUID`, `stream_id UUID`, `type TEXT`, `data JSONB`, `version BIGINT`, `occured_at TIMESTAMPTZ`, `added_at TIMESTAMPTZ`, `removed_at TIMESTAMPTZ` (NULL for live events).
 
 ## Views System
 

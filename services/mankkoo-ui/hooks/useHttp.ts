@@ -7,7 +7,8 @@ import { API_BASE } from '@/api/ApiUrl';
 
 const MySwal = withReactContent(Swal);
 
-export function useGetHttp<Type>(apiPath: string, enabled: boolean=true): {isFetching: boolean, fetchedData?: Type, setFetchedData?: unknown, error?: string } {
+// a changed reloadKey fetches the data again from the same path
+export function useGetHttp<Type>(apiPath: string, enabled: boolean=true, reloadKey: number=0): {isFetching: boolean, fetchedData?: Type, setFetchedData?: unknown, error?: string } {
   
     const [isFetching, setIsFetching] = useState<boolean>(false);
     const [error, setError] = useState<string>();
@@ -32,7 +33,7 @@ export function useGetHttp<Type>(apiPath: string, enabled: boolean=true): {isFet
         }
 
         if (enabled) fetchData();
-    }, [apiPath, enabled]);
+    }, [apiPath, enabled, reloadKey]);
 
     return {
         isFetching,
@@ -94,6 +95,31 @@ export function patchJson(apiPath: string, body: {[key: string]: unknown}, succe
             confirmButtonText: 'Ok'
         })
     })
+}
+
+// resolves to true when the resource was deleted, so that the caller can reload what it shows
+export async function deleteJson(apiPath: string, successMsg?: string, failureMsg?: string): Promise<boolean> {
+
+    try {
+        await axios.delete(`${API_BASE}/${apiPath.replace(/^\//, '')}`);
+    } catch (error) {
+        console.error(error);
+        const reason = axios.isAxiosError(error) && error.response?.status === 404 ? error.response.data?.message : undefined;
+        await MySwal.fire({
+            title: 'Error!',
+            text: reason || failureMsg || 'There was a problem with deleting a resource',
+            icon: 'error',
+            confirmButtonText: 'Ok'
+        })
+        return false;
+    }
+
+    await MySwal.fire({
+        title: 'Success!',
+        text: successMsg ? successMsg : 'Resource was deleted',
+        icon: 'success',
+        confirmButtonText: 'Cool'})
+    return true;
 }
 
 export function uploadFile(apiPath: string, file: File) {

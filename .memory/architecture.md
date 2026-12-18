@@ -33,14 +33,15 @@ PostgreSQL 16 (services/infra)
 
 All financial state is stored as **immutable events**, never mutable rows. This means:
 - You can reconstruct any past state by replaying events
-- No data is ever deleted or overwritten
+- Events are never edited, and never physically deleted
 - Corrections are new events, not edits
+- An event added by mistake can be removed (a soft delete): it gets a `removed_at` timestamp and disappears from the app, but its row stays in the database for manual recovery
 
 Three PostgreSQL tables:
 | Table | Purpose |
 |---|---|
 | `streams` | Financial entities (accounts, investments, stocks, retirement) |
-| `events` | Append-only event log; `UNIQUE(stream_id, version)` enforces ordering |
+| `events` | Append-only event log; a unique index on `(stream_id, version)` for live events (`removed_at IS NULL`) enforces ordering |
 | `views` | Pre-computed JSONB blobs for fast API reads |
 
 ## Materialized View Pattern
@@ -83,6 +84,12 @@ Composition views (always include all): `investment-wallets-distribution`, `inve
 2. Build event: `es.Event(version=stream.version + 1, ...)`
 3. Store: `es.store([event])` — uses `append_event()` PostgreSQL function (optimistic concurrency)
 4. Never INSERT into `events` directly
+
+### Removing Events
+1. `DELETE /api/streams/{stream_id}/events/{version}` calls `es.remove_events_from(stream_id, version)`
+2. Version N and every later event of the stream get `removed_at`, so no balance is recalculated
+3. In the same transaction the stream goes back to version N-1 (the next event reuses N) and `pg_notify('events_added', <oldest removed date>)` makes the listener recompute the views
+4. Every query reading `events` must filter `removed_at IS NULL`, including joins on `e.version = s.version`
 
 ### Adding a New Bank Importer
 1. `mankkoo/account/importer/pl_newbank.py` — implement `models.Importer` ABC

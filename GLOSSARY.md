@@ -39,3 +39,9 @@ A named group of investments whose figures are read together. Its Profit covers 
 
 **Wealth**:
 What the owner holds in total. An investment can be excluded from Wealth and still have its own Profit.
+
+### Streams
+
+**Removed event**:
+An event taken out of a stream because it was added by mistake or is invalid. Removing an event removes every later event of its stream too, so no balance needs recalculating. It disappears everywhere in the app, but its row stays in the database.
+_Avoid_: Deleted event, undone event

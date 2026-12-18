@@ -18,6 +18,7 @@ export interface StreamDetailsResponse {
 
 export interface EventResponse {
     type: string;
+    version: number;
     occuredAt: string;
     data: { [key: string]: string}
 }

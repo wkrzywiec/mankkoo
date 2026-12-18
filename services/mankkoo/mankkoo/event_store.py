@@ -162,6 +162,43 @@ def store(events: list[Event]):
     log.info("All events have been stored")
 
 
+def remove_events_from(stream_id: UUID, version: int) -> int:
+    """Soft-deletes the event of the given version and every later one, returns how many were removed.
+
+    The stream goes back to the version before the removed one, so the next event reuses it.
+    """
+    log.info(f"Removing events from version {version} of the stream {stream_id}...")
+    with db.get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id FROM streams WHERE id = %s::uuid FOR UPDATE;",
+                (str(stream_id),),
+            )
+            cur.execute(
+                """
+                WITH removed AS (
+                    UPDATE events SET removed_at = now()
+                    WHERE stream_id = %s::uuid AND version >= %s AND removed_at IS NULL
+                    RETURNING occured_at
+                )
+                SELECT count(*), min(occured_at)::date::text FROM removed;
+                """,
+                (str(stream_id), version),
+            )
+            removed, oldest_occured_date = cur.fetchone()
+            if removed:
+                cur.execute(
+                    "UPDATE streams SET version = %s WHERE id = %s::uuid;",
+                    (version - 1, str(stream_id)),
+                )
+                # the listener recomputes the views from this date, as it does after an insert
+                cur.execute(
+                    "SELECT pg_notify('events_added', %s);", (oldest_occured_date,)
+                )
+            conn.commit()
+    return removed
+
+
 def load(stream_id: UUID) -> list[Event]:
     log.info(f"Loading events for a stream {stream_id}...")
     result = []
@@ -169,7 +206,7 @@ def load(stream_id: UUID) -> list[Event]:
     with db.get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT id, stream_id, type, data, version, occured_at FROM events WHERE stream_id = '{str(stream_id)}' ORDER BY version"
+                f"SELECT id, stream_id, type, data, version, occured_at FROM events WHERE stream_id = '{str(stream_id)}' AND removed_at IS NULL ORDER BY version"
             )
             rows = cur.fetchall()
 
@@ -189,14 +226,17 @@ def load(stream_id: UUID) -> list[Event]:
     return result
 
 
-def load_latest_event_id(stream_id: str) -> Event:
+def load_latest_event_id(stream_id: str) -> Event | None:
     log.info(f"Loading latest event from a stream {stream_id}...")
     with db.get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT e.id, e.stream_id, e.type AS event_type, e.data, e.version, e.occured_at, s.type AS stream_type FROM events e JOIN streams s ON e.stream_id=s.id WHERE e.stream_id = '{str(stream_id)}' ORDER BY version DESC LIMIT 1"
+                f"SELECT e.id, e.stream_id, e.type AS event_type, e.data, e.version, e.occured_at, s.type AS stream_type FROM events e JOIN streams s ON e.stream_id=s.id WHERE e.stream_id = '{str(stream_id)}' AND e.removed_at IS NULL ORDER BY version DESC LIMIT 1"
             )
             row = cur.fetchone()
+
+    if row is None:
+        return None
 
     return Event(
         event_id=uuid.UUID(row[0]),

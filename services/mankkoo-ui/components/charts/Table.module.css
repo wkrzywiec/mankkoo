@@ -36,6 +36,21 @@
     padding: 10px;
 }
 
+.rowAction {
+    font-family: inherit;
+    font-size: inherit;
+    color: #b00020;
+    background: none;
+    border: 2px solid #b00020;
+    padding: 0.1em 0.5em;
+    cursor: pointer;
+}
+
+.rowAction:hover {
+    color: #fff;
+    background-color: #b00020;
+}
+
 .dot {
     height: 25px;
     width: 25px;
